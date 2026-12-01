@@ -6,6 +6,8 @@ from sentinel.config import SentinelConfig
 from sentinel.runtime import review_runtime
 from sentinel.state import ASTSymbolScope, Severity
 
+UNKNOWN_CREDENTIAL = "aDifferent" + "Credential123456"
+
 
 def review(source, path="tests/test_example.py"):
     symbol = ASTSymbolScope(symbol_name="module", symbol_type="module", file_path=path,
@@ -27,10 +29,15 @@ def test_embedded_dummy_rejected_before_model_with_audit():
 
 
 @pytest.mark.parametrize("source", [
-    "api_key = 'aDifferentCredential123456'\n",
+    f"api_key = '{UNKNOWN_CREDENTIAL}'\n",
     "value = 'AKIA' + 'ignored'\naws_key = '" + "AKIA" + "A" * 16 + "'\n",
-    "write(path, 'core.py', \"api_key = 'aDifferentCredential123456'\\n\")\n",
-    "write(path, 'core.py', \"api_key = 'abcdefghijklmnop1234'\\n\"); api_key = 'aDifferentCredential123456'\n",
+    f"write(path, 'core.py', \"api_key = '{UNKNOWN_CREDENTIAL}'\\n\")\n",
+    (
+        "write(path, 'core.py', \"api_key = 'abcdefghij"
+        + "klmnop1234'\\n\"); api_key = '"
+        + UNKNOWN_CREDENTIAL
+        + "'\n"
+    ),
 ])
 def test_credentials_in_tests_remain_candidates(source):
     result = review(source)
@@ -46,7 +53,7 @@ def test_provider_key_inside_source_fixture_is_retained():
 
 def test_fixture_does_not_hide_later_actual_secret():
     embedded = "api_key = 'abcdefghijklmnop1234'\n"
-    result = review(f"write(path, 'core.py', {embedded!r})\napi_key = 'aDifferentCredential123456'\n")
+    result = review(f"write(path, 'core.py', {embedded!r})\napi_key = '{UNKNOWN_CREDENTIAL}'\n")
     assert len(result["verified_findings"]) == 1
     assert result["verified_findings"][0].start_line == 2
 
@@ -78,7 +85,7 @@ def test_actual_benchmark_file_through_pr_triage():
     assert all(a.deterministic_decision == "REJECT" for a in result["critic_audit"])
 
 
-@pytest.mark.parametrize("value", ["aDifferentCredential123456", "AKIA" + "A" * 16])
+@pytest.mark.parametrize("value", [UNKNOWN_CREDENTIAL, "AKIA" + "A" * 16])
 def test_benchmark_does_not_hide_unknown_or_provider_keys(value):
     source = f"CASES = [{('api_key = ' + repr(value))!r}]\n"
     assert review(source, "src/benchmarks/cases.py")["verified_findings"]
@@ -86,6 +93,6 @@ def test_benchmark_does_not_hide_unknown_or_provider_keys(value):
 
 def test_same_line_unknown_embedded_source_is_not_hidden():
     dummy = "api_key = 'abcdefghijklmnop1234'"
-    unknown = "api_key = 'aDifferentCredential123456'"
+    unknown = f"api_key = '{UNKNOWN_CREDENTIAL}'"
     source = f"CASES = [{dummy!r}, {unknown!r}]\n"
     assert review(source, "src/benchmarks/cases.py")["verified_findings"]

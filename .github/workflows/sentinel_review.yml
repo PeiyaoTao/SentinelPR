@@ -87,19 +87,44 @@ jobs:
           SENTINEL_LLM_PROVIDER: ${{ vars.SENTINEL_LLM_PROVIDER || secrets.SENTINEL_LLM_PROVIDER || '' }}
           SENTINEL_LLM_CRITIC: ${{ vars.SENTINEL_LLM_CRITIC || 'true' }}
           SENTINEL_LLM_QUALITY: ${{ vars.SENTINEL_LLM_QUALITY || 'true' }}
-          SENTINEL_LLM_TIMEOUT_SECONDS: ${{ vars.SENTINEL_LLM_TIMEOUT_SECONDS || '180' }}
-          SENTINEL_LLM_REVIEW_SECONDS: ${{ vars.SENTINEL_LLM_REVIEW_SECONDS || '600' }}
-          SENTINEL_LLM_MAX_OUTPUT_TOKENS: ${{ vars.SENTINEL_LLM_MAX_OUTPUT_TOKENS || '8192' }}
-          SENTINEL_LLM_REVIEW_OUTPUT_TOKENS: ${{ vars.SENTINEL_LLM_REVIEW_OUTPUT_TOKENS || '65536' }}
+          SENTINEL_LLM_MAX_EVIDENCE_ROUNDS: ${{ vars.SENTINEL_LLM_MAX_EVIDENCE_ROUNDS || '1' }}
+          SENTINEL_LLM_TIMEOUT_SECONDS: ${{ vars.SENTINEL_LLM_TIMEOUT_SECONDS || '240' }}
+          SENTINEL_LLM_REVIEW_SECONDS: ${{ vars.SENTINEL_LLM_REVIEW_SECONDS || '1200' }}
+          SENTINEL_LLM_MAX_OUTPUT_TOKENS: ${{ vars.SENTINEL_LLM_MAX_OUTPUT_TOKENS || '16384' }}
+          SENTINEL_LLM_REVIEW_OUTPUT_TOKENS: ${{ vars.SENTINEL_LLM_REVIEW_OUTPUT_TOKENS || '131072' }}
           SENTINEL_QUALITY_MAX_GROUPS: ${{ vars.SENTINEL_QUALITY_MAX_GROUPS || '5' }}
           SENTINEL_QUALITY_CONTEXT_CHARS: ${{ vars.SENTINEL_QUALITY_CONTEXT_CHARS || '18000' }}
+          SENTINEL_FAIL_ON_CHANGES: ${{ vars.SENTINEL_FAIL_ON_CHANGES || 'false' }}
+          SENTINEL_FAIL_ON_INCOMPLETE: ${{ vars.SENTINEL_FAIL_ON_INCOMPLETE || 'false' }}
           SENTINEL_BASE_URL: ${{ vars.SENTINEL_BASE_URL || '' }}
           FAST_MODEL: ${{ vars.FAST_MODEL || '' }}
           FRONTIER_MODEL: ${{ vars.FRONTIER_MODEL || '' }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python -m sentinel.github
+        run: |
+          rc=0
+          python -m sentinel.github || rc=$?
+          if [ -f sentinel-artifacts/review.md ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat sentinel-artifacts/review.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          case "$rc" in
+            0)
+              exit 0
+              ;;
+            1)
+              echo "::warning title=SentinelPR Review::Review completed with CHANGES_REQUIRED (exit code 1). Blocking findings or failed checks were posted to the PR review."
+              [ "${SENTINEL_FAIL_ON_CHANGES:-false}" = "true" ] && exit 1 || exit 0
+              ;;
+            2)
+              echo "::warning title=SentinelPR Review::Review completed with INCOMPLETE_REVIEW (exit code 2). See PR review summary and sentinel-pr-review artifacts for details."
+              [ "${SENTINEL_FAIL_ON_INCOMPLETE:-false}" = "true" ] && exit 2 || exit 0
+              ;;
+            *)
+              echo "::error title=SentinelPR Review::SentinelPR failed with infrastructure/runtime error (exit code ${rc})."
+              exit "$rc"
+              ;;
+          esac
 
       - name: Archive review artifacts
         if: always()

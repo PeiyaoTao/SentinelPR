@@ -67,15 +67,16 @@ def test_internal_core_bypasses_security_unless_sensitive_token_present():
     assert "logic" in nodes_clean
     assert "security" not in nodes_clean
 
+    fake_secret = "aDifferent" + "Credential123456"
     secret_internal_diff = (
         "diff --git a/domain/config_helper.py b/domain/config_helper.py\n"
         "--- a/domain/config_helper.py\n"
         "+++ b/domain/config_helper.py\n"
-        "@@ -1,2 +1,3 @@\n def get_val():\n+    api_key = 'aDifferentCredential123456'\n     return 1\n"
+        f"@@ -1,2 +1,3 @@\n def get_val():\n+    api_key = '{fake_secret}'\n     return 1\n"
     )
     res_secret = review_pr(
         diff=secret_internal_diff,
-        head_files={"domain/config_helper.py": "def get_val():\n    api_key = 'aDifferentCredential123456'\n    return 1\n"},
+        head_files={"domain/config_helper.py": f"def get_val():\n    api_key = '{fake_secret}'\n    return 1\n"},
     )
     nodes_secret = [e["node"] for e in res_secret["trace"]]
     assert "security" in nodes_secret

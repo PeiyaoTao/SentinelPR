@@ -19,7 +19,7 @@ build==1.6.1
     # via sentinel-pr (pyproject.toml)
 cachecontrol==0.14.4
     # via pip-audit
-certifi==2026.7.22
+certifi==2026.11.20
     # via
     #   httpcore
     #   httpx
@@ -36,7 +36,7 @@ defusedxml==0.7.1
     # via py-serializable
 distro==1.9.0
     # via langsmith
-filelock==4.0.0
+filelock==4.3.2
     # via cachecontrol
 h11==0.16.0
     # via
@@ -70,7 +70,6 @@ langchain-core==1.6.3
     #   langgraph-checkpoint
     #   langgraph-prebuilt
     #   langgraph-sdk
-    #   sentinel-pr (pyproject.toml)
 langchain-protocol==0.0.19
     # via
     #   langchain-core
@@ -83,7 +82,7 @@ langgraph-checkpoint==4.2.0
     #   langgraph-prebuilt
 langgraph-prebuilt==1.1.0
     # via langgraph
-langgraph-sdk==0.4.4
+langgraph-sdk==0.4.14
     # via langgraph
 langsmith==0.12.6
     # via langchain-core
@@ -95,7 +94,7 @@ markdown-it-py==4.2.0
     # via rich
 mdurl==0.1.2
     # via markdown-it-py
-msgpack==1.2.2
+msgpack==1.2.4
     # via cachecontrol
 mypy==2.3.1
     # via sentinel-pr (pyproject.toml)
@@ -178,10 +177,6 @@ tomli==2.4.1
     # via pip-audit
 tomli-w==1.2.0
     # via pip-audit
-tree-sitter==0.26.0
-    # via sentinel-pr (pyproject.toml)
-tree-sitter-python==0.25.0
-    # via sentinel-pr (pyproject.toml)
 truststore==0.10.4
     # via
     #   httpcore2
