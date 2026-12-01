@@ -351,3 +351,87 @@ class RepositoryIndex:
                     current.append(excerpt)
                     new_excerpts.append(excerpt)
         return new_excerpts
+
+    @staticmethod
+    def _test_file_neighbors(candidates: set[str]) -> dict[str, set[str]]:
+        """Group test files (`test_*.py`, `*_test.py`) with matching source modules."""
+        stems: dict[str, list[str]] = {}
+        neighbors: dict[str, set[str]] = {p: set() for p in candidates}
+        for path in sorted(candidates):
+            stem = PurePosixPath(path).stem
+            if stem.startswith("test_"):
+                stems.setdefault(stem[len("test_"):], []).append(path)
+            elif stem.endswith("_test"):
+                stems.setdefault(stem[:-len("_test")], []).append(path)
+            else:
+                stems.setdefault(stem, []).append(path)
+        for group in stems.values():
+            if len(group) > 1:
+                for p in group:
+                    neighbors[p].update(other for other in group if other != p)
+        return neighbors
+
+    def _file_adjacency(self, candidates: set[str]) -> dict[str, set[str]]:
+        """Build undirected dependency/call/test adjacency over candidate Python paths."""
+        adj = self._test_file_neighbors(candidates)
+        for edge in self.dependencies:
+            if edge.source in candidates and edge.target in candidates and edge.source != edge.target:
+                adj[edge.source].add(edge.target)
+                adj[edge.target].add(edge.source)
+        for caller_id, callee_ids in self.calls.items():
+            caller_sym = self.symbols.get(caller_id)
+            if caller_sym is None:
+                continue
+            src = caller_sym.location.file_path
+            if src not in candidates:
+                continue
+            for callee_id in callee_ids:
+                callee_sym = self.symbols.get(callee_id)
+                if callee_sym is not None and callee_sym.location.file_path in candidates and callee_sym.location.file_path != src:
+                    dst = callee_sym.location.file_path
+                    adj[src].add(dst)
+                    adj[dst].add(src)
+        return adj
+
+    def build_semantic_bundles(self, file_paths: list[str], *, max_bundle_files: int = 4) -> list[list[str]]:
+        """Cluster coupled Python files into bounded semantic review units."""
+        ordered = list(dict.fromkeys(p for p in file_paths if p.endswith(".py")))
+        if not ordered:
+            return []
+        limit = max(1, max_bundle_files)
+        order_pos = {p: idx for idx, p in enumerate(ordered)}
+        adj = self._file_adjacency(set(ordered))
+
+        visited: set[str] = set()
+        bundles: list[list[str]] = []
+        for seed in ordered:
+            if seed in visited:
+                continue
+            # Collect component nodes via BFS so hub/coupled neighbors stay adjacent.
+            component: list[str] = []
+            queue = [seed]
+            visited.add(seed)
+            while queue:
+                cur = queue.pop(0)
+                component.append(cur)
+                neighbors = sorted(adj.get(cur, ()), key=lambda p: (-len(adj.get(p, ())), order_pos[p]))
+                for nxt in neighbors:
+                    if nxt not in visited:
+                        visited.add(nxt)
+                        queue.append(nxt)
+            for i in range(0, len(component), limit):
+                bundles.append(component[i : i + limit])
+        return bundles
+
+    def expand_delta_scope(self, delta_files: list[str], candidate_files: list[str]) -> list[str]:
+        """Expand synchronize-delta files by 1-hop importer/caller neighbors within PR candidates."""
+        candidates = list(dict.fromkeys(p for p in candidate_files if p.endswith(".py")))
+        candidate_set = set(candidates)
+        delta_set = {p for p in delta_files if p in candidate_set}
+        if not delta_set:
+            return candidates
+        adj = self._file_adjacency(candidate_set)
+        expanded = set(delta_set)
+        for path in delta_set:
+            expanded.update(adj.get(path, ()))
+        return [p for p in candidates if p in expanded]

@@ -20,7 +20,7 @@ from sentinel.report import (
     outcome_exit_code,
     render_pr_summary,
 )
-from sentinel.snapshot import load_pr_snapshot, materialize_commit
+from sentinel.snapshot import load_delta_files, load_pr_snapshot, materialize_commit
 from sentinel.state import ReviewOutcome
 
 
@@ -154,12 +154,20 @@ def run_github_auto_review(
         return 2
 
     snapshot = load_pr_snapshot(root, base, head)
+    delta_files: list[str] = []
+    if (
+        event.get("action") == "synchronize"
+        and isinstance(event.get("before"), str)
+        and environ.get("SENTINEL_INCREMENTAL_DELTA", "true").lower() != "false"
+    ):
+        delta_files = load_delta_files(root, event["before"], head)
     result = review_pr(
         snapshot.diff,
         snapshot.head_files,
         base_files=snapshot.base_files,
         uninspected_files=snapshot.uninspected,
         config=config,
+        delta_files=delta_files,
     )
     report = result["consolidated_report"]
     checks = environ.get("SENTINEL_CHECKS", "")

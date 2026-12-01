@@ -249,6 +249,19 @@ def load_pr_snapshot(root: Path, base_sha: str, head_sha: str) -> PRSnapshot:
     )
 
 
+def load_delta_files(root: Path, before_sha: str, head_sha: str) -> list[str]:
+    """Return changed file paths between before_sha and head_sha for incremental synchronize reviews."""
+    if not before_sha or set(before_sha) == {"0"}:
+        return []
+    try:
+        before = commit(root, before_sha)
+        head = commit(root, head_sha)
+        raw = git(root, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", before, head, "--")
+    except (ValueError, subprocess.CalledProcessError, OSError):
+        return []
+    return [p.decode("utf-8", errors="replace") for p in raw.split(b"\0") if p]
+
+
 def materialize_commit(root: Path, sha: str, destination: Path) -> list[str]:
     entries = tree(root, commit(root, sha))
     contents, omitted = read_tree(root, entries)

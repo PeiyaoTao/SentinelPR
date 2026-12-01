@@ -237,6 +237,7 @@ class ConsolidatedReport(BaseModel):
     llm_usage: List[Dict[str, Any]] = Field(default_factory=list)
     delegated_review: Optional[DelegatedReview] = None
     delegation_excerpts: List[Dict[str, Any]] = Field(default_factory=list)
+    review_profile: Optional[str] = None
 
 
 class PRReviewState(TypedDict, total=False):
@@ -268,3 +269,6 @@ class PRReviewState(TypedDict, total=False):
     quality_review: QualityReview
     quality_baseline_path: Optional[str]
     sandbox_runner: Any
+    review_profile: Literal["quick", "standard", "deep"]
+    delta_files: List[str]
+    repo_conventions: Any

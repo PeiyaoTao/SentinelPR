@@ -8,23 +8,25 @@
 
 ```mermaid
 flowchart TD
-    Input[Diff and base/head source] --> Triage[Filter and slice changed Python scopes]
+    Input[Diff and base/head source] --> Triage[Filter, slice Python scopes, resolve profile & conventions]
     Triage --> Logic[Logic rules]
     Triage --> Security[Security rules]
     Triage --> Bloat[Anti-bloat rules]
     Triage --> Risk[Review-effort metrics]
+    Triage -. opt-in non-quick .-> Discovery[Semantic discovery over coupled file bundles]
     Logic --> Repro[Supported reproduction templates and sandbox]
     Security --> Repro
     Bloat --> Repro
     Risk --> Repro
-    Repro --> Critic[Evidence gate and optional model critic]
+    Discovery --> Repro
+    Repro --> Critic[Evidence gate and batched/concurrent model critic]
     Critic --> Quality[Shared index and six static specialists]
     Quality --> Context[Optional contextual quality advice]
     Context --> Report[Diff anchors and consolidated report]
     Report --> Checks[GitHub entry point attaches requested validation]
 ```
 
-Triage uses changed line ranges and available full head files to extract enclosing Python scopes. The shared critic records retained and discarded candidates. PR specialist observations must intersect changed locations; matching fingerprints in supplied base source are suppressed.
+Triage uses changed line ranges and available full head files to extract enclosing Python scopes, resolves the automatic `quick` / `standard` / `deep` depth profile, and loads bounded untrusted repository conventions (`AGENTS.md`, `CLAUDE.md`, `.sentinel/instructions.md`, `.sentinel/path_rules.json`) from [conventions.py](../src/sentinel/conventions.py). When enabled on `standard` or `deep` PRs, [discovery.py](../src/sentinel/agents/discovery.py) clusters changed files into coupled semantic bundles and emits untested defect hypotheses (`hypothesis=True`) gated by downstream synthesis and the critic. The shared critic batches findings across semantic bundles, uses prefix-cached system prompts + on-demand rule checklists, and records retained and discarded candidates. PR specialist observations must intersect changed locations; matching fingerprints in supplied base source are suppressed.
 
 Reproduction uses deterministic templates first (principally for mutable-default candidates) and optional bounded LLM synthesis with sanitized-traceback repair up to `max_test_repair_attempts`. Reproduction executes through the unified hardened [container runner](../src/sentinel/container.py) (`--network=none`, tar-over-stdin, zero host mounts) via [sandbox.py](../src/sentinel/harness/sandbox.py); missing infrastructure is not dynamic proof.
 

@@ -9,6 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from sentinel.agents.anti_bloat import anti_bloat_agent_node
 from sentinel.agents.consolidator import consolidator_agent_node
 from sentinel.agents.critic import critic_agent_node
+from sentinel.agents.discovery import semantic_discovery_node
 from sentinel.agents.logic import logic_agent_node
 from sentinel.agents.risk import risk_agent_node
 from sentinel.agents.security import security_agent_node
@@ -70,9 +71,11 @@ def _should_skip_security(state: PRReviewState) -> bool:
 def _route_pr_after_triage(state: PRReviewState) -> List[str]:
     if not state.get("symbols"):
         return ["quality"]
-    if _should_skip_security(state):
-        return ["logic", "anti_bloat", "risk"]
-    return ["logic", "security", "anti_bloat", "risk"]
+    workers = ["logic", "anti_bloat", "risk"] if _should_skip_security(state) else ["logic", "security", "anti_bloat", "risk"]
+    config = get_active_config()
+    if config.provider != "heuristics" and config.llm_discovery_enabled and state.get("review_profile") != "quick":
+        workers.append("discovery")
+    return workers
 
 
 def _route_repo_after_triage(state: PRReviewState) -> List[str]:
@@ -97,6 +100,7 @@ def create_review_graph(mode: Literal["pr", "repository"] = "pr"):
         builder.add_node("security", _traced("security", security_agent_node))
         builder.add_node("anti_bloat", _traced("anti_bloat", anti_bloat_agent_node))
         builder.add_node("risk", _traced("risk", risk_agent_node))
+        builder.add_node("discovery", _traced("discovery", semantic_discovery_node))
         builder.add_node("test_synthesizer", _traced("test_synthesizer", test_synthesis_node))
         builder.add_node("critic", _traced("critic", critic_agent_node))
         builder.add_node("quality", _traced("quality", quality_review_node))
@@ -112,10 +116,11 @@ def create_review_graph(mode: Literal["pr", "repository"] = "pr"):
                 "security": "security",
                 "anti_bloat": "anti_bloat",
                 "risk": "risk",
+                "discovery": "discovery",
                 "quality": "quality",
             },
         )
-        for worker in ("logic", "security", "anti_bloat", "risk"):
+        for worker in ("logic", "security", "anti_bloat", "risk", "discovery"):
             builder.add_edge(worker, "test_synthesizer")
         builder.add_edge("test_synthesizer", "critic")
         builder.add_edge("critic", "quality")
@@ -173,6 +178,7 @@ def review_pr(
     config: Optional[SentinelConfig] = None,
     transport: Optional[LLMTransport] = None,
     mcp_provider: Any = None,
+    delta_files: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """High-level entry point to execute SentinelPR on a pull request."""
     if base_files is None:
@@ -189,6 +195,7 @@ def review_pr(
                 "base_files": base_files,
                 "head_files": head_files,
                 "changed_files": [],
+                "delta_files": list(delta_files or []),
                 "hunks": [],
                 "symbols": [],
                 "candidate_findings": [],
