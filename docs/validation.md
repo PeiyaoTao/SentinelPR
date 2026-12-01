@@ -2,7 +2,7 @@
 
 [Back to README](../README.md) · [Outcome meanings](reports.md) · [GitHub execution](github-actions.md)
 
-Repository review is static by default. `--checks` explicitly runs validation tools and attaches their results to the final report. Locally it requires `--repo`; the GitHub PR entry point runs checks against the full immutable head snapshot.
+Repository review is static by default. `--checks` explicitly runs validation tools and attaches their results to the final report. Locally it requires `--repo`; the GitHub PR entry point runs checks against the full immutable head snapshot. Use `--toolchain auto|python|node|go` to select or override the ecosystem adapter (`auto` inspects `pyproject.toml`, `go.mod`, and `package.json`).
 
 ## Prepare and run
 
@@ -14,21 +14,39 @@ docker build -f Dockerfile.checks -t sentinel-checks:local .
 python -m sentinel.cli --repo . --provider heuristics --checks all --markdown review.md --sarif review.sarif
 ```
 
-The maintained [Dockerfile.checks](../Dockerfile.checks) prepares this project's pinned dependencies. Another target needs a trusted image containing its runtime, test, build, and validation dependencies. Supply that image with `--check-image YOUR_IMAGE`; the runner does not install missing packages while executing the target.
+The maintained [Dockerfile.checks](../Dockerfile.checks) prepares this project's pinned Python dependencies. Other ecosystems require their own trusted offline image (`sentinel-checks-node:local` for Node/TS, `sentinel-checks-go:local` for Go) containing pre-installed tools and vendored/cached dependencies; supply custom tags with `--check-image YOUR_IMAGE`. The runner never installs packages or runs `postinstall` hooks while executing the target.
 
 ```sh
 python -m sentinel.cli --repo . --provider heuristics --checks dependencies,secrets
 python -m sentinel.cli --repo . --provider heuristics --checks lint,types,tests,build --check-timeout 300
+python -m sentinel.cli --repo /path/to/ts-app --toolchain node --check-image sentinel-checks-node:local --checks lint,types,tests
+python -m sentinel.cli --repo /path/to/go-mod --toolchain go --check-image sentinel-checks-go:local --checks lint,types,tests,build
 ```
 
-| Check | What runs | Scope |
-| --- | --- | --- |
-| `lint` | Ruff | Target configuration; this repository enables correctness rules |
-| `types` | mypy | Target configuration; this repository checks bodies of untyped functions too |
-| `tests` | pytest | Actual collected suite; no coverage measurement is requested |
-| `build` | `python -m build --no-isolation` | Builds an sdist and wheel with already-prepared dependencies |
-| `dependencies` | pip-audit | Known vulnerabilities in supplied exact pins; queries an online service |
-| `secrets` | Local patterns | Selected credential formats in the current snapshot, with values withheld |
+| Check | Python (`python`) | Node / TypeScript (`node`) | Go (`go`) |
+| --- | --- | --- | --- |
+| `lint` | Ruff (`--output-format json`) | ESLint (`--format json`) | `go vet ./...` |
+| `types` | mypy (`--no-incremental`) | `tsc --noEmit` | `go build ./...` |
+| `tests` | pytest (`--tb=no -q`) | `npm test -- --run` (`CI=true`) | `go test -count=1 ./...` |
+| `build` | `python -m build --no-isolation` | `tsc --noEmit` | `go build -o /tmp/sentinel-go-build ./...` |
+| `dependencies` | `pip-audit` on exact `==` pins | Requires `package-lock.json`; fail-closed `incomplete` if offline CVE DB absent | Requires `go.sum`; fail-closed `incomplete` if offline CVE DB absent |
+| `secrets` | Universal local patterns | Universal local patterns | Universal local patterns |
+
+### Example hardened multi-language offline images
+
+```dockerfile
+# Example: Dockerfile.checks.node (prepare dependencies at image-build time, never at runtime)
+FROM node:20-slim
+WORKDIR /opt/tools
+RUN npm install -g eslint typescript
+USER 65534:65534
+```
+
+```dockerfile
+# Example: Dockerfile.checks.go (run with GOPROXY=off GOSUMDB=off inside --network=none)
+FROM golang:1.22-alpine
+USER 65534:65534
+```
 
 ## Execution boundaries
 

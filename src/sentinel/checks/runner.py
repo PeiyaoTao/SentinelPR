@@ -8,6 +8,7 @@ import tempfile
 from typing import Optional, cast
 
 from sentinel.checks.models import CHECK_NAMES, CheckIssue, CheckName, CheckResult, ValidationReport
+from sentinel.checks.toolchains import detect_toolchain
 from sentinel.container import ContainerRunner, DockerContainerRunner
 from sentinel.snapshot import MAX_FILE_BYTES, copy_bounded_snapshot
 
@@ -277,6 +278,7 @@ def run_checks(
     timeout: int = 300,
     requirements: str = "requirements-audit.txt",
     runner: Optional[ContainerRunner] = None,
+    toolchain: Optional[str] = None,
 ) -> ValidationReport:
     if not names or any(name not in CHECK_NAMES for name in names):
         raise ValueError("Unknown or empty validation check selection")
@@ -286,14 +288,23 @@ def run_checks(
         staged = Path(directory) / "source"
         staged.mkdir()
         digest, omitted = snapshot(Path(root), staged)
+        adapter = detect_toolchain(staged, explicit=toolchain)
+        effective_image = adapter.default_image() if image == "sentinel-checks:local" and adapter.name != "python" else image
         results = []
         for name in dict.fromkeys(names):
             if name == "secrets":
                 result = scan_secrets(staged)
             elif name == "dependencies":
-                result = audit_dependencies(staged, requirements, timeout)
+                result = adapter.audit_dependencies(staged, requirements, timeout)
             else:
-                result = container_check(cast(CheckName, name), staged, image, timeout, requirements, runner=runner)
+                result = adapter.run_container_check(
+                    cast(CheckName, name),
+                    staged,
+                    effective_image,
+                    timeout,
+                    requirements,
+                    runner=runner,
+                )
             if omitted:
                 if result.status == "passed":
                     result.status = "incomplete"

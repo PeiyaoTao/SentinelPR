@@ -1,0 +1,143 @@
+"""Milestone M4 tests: pluggable polyglot check toolchains and test templates."""
+
+import json
+
+import pytest
+
+from sentinel.agents.test_synthesizer import get_test_template, test_synthesis_node as run_test_synthesis_node
+from sentinel.checks.runner import run_checks
+from sentinel.checks.toolchains import detect_toolchain
+from sentinel.container import ContainerResult, FakeContainerRunner
+from sentinel.state import Finding, FindingCategory, ProofStatus, Severity
+
+
+def test_detect_toolchain_auto_and_explicit(tmp_path):
+    assert detect_toolchain(tmp_path).name == "python"
+
+    node_dir = tmp_path / "node_app"
+    node_dir.mkdir()
+    (node_dir / "package.json").write_text('{"name":"app"}', encoding="utf-8")
+    assert detect_toolchain(node_dir).name == "node"
+    assert detect_toolchain(node_dir, explicit="go").name == "go"
+
+    go_dir = tmp_path / "go_app"
+    go_dir.mkdir()
+    (go_dir / "go.mod").write_text("module example.com/app\n", encoding="utf-8")
+    assert detect_toolchain(go_dir).name == "go"
+
+    with pytest.raises(ValueError):
+        detect_toolchain(tmp_path, explicit="ruby")
+
+
+def test_node_ts_toolchain_lint_types_tests_and_fail_closed_deps(tmp_path):
+    (tmp_path / "package.json").write_text('{"name":"web"}', encoding="utf-8")
+    eslint_payload = json.dumps([
+        {
+            "filePath": "/tmp/project/src/app.ts",
+            "messages": [{"ruleId": "no-eval", "severity": 2, "line": 4, "message": "secret leak detail"}],
+        }
+    ]).encode("utf-8")
+
+    def handler(**kwargs):
+        assert kwargs["image"] == "sentinel-checks-node:local"
+        assert kwargs["entrypoint"] == "sh"
+        cmd = " ".join(kwargs["command"])
+        if "eslint" in cmd:
+            return ContainerResult(returncode=1, stdout=eslint_payload)
+        if "tsc" in cmd:
+            return ContainerResult(returncode=2, stdout=b"src/app.ts(10,5): error TS2322: secret type info\n")
+        if "npm test" in cmd:
+            return ContainerResult(returncode=1, stdout=b"FAIL secret assertion output\n")
+        return ContainerResult(returncode=0, stdout=b"")
+
+    runner = FakeContainerRunner(handler)
+    report = run_checks(tmp_path, ["lint", "types", "tests", "dependencies"], runner=runner)
+    by_name = {r.name: r for r in report.results}
+
+    assert by_name["lint"].status == "failed"
+    assert by_name["lint"].issues[0].path == "src/app.ts"
+    assert by_name["lint"].issues[0].line == 4
+    assert by_name["lint"].issues[0].rule == "no-eval"
+    assert "secret leak detail" not in report.model_dump_json()
+
+    assert by_name["types"].status == "failed"
+    assert by_name["types"].issues[0].rule == "TS2322"
+    assert by_name["types"].issues[0].line == 10
+    assert "secret type info" not in report.model_dump_json()
+
+    assert by_name["tests"].status == "failed"
+    assert "secret assertion output" not in report.model_dump_json()
+
+    # Missing package-lock.json -> fail-closed incomplete
+    assert by_name["dependencies"].status == "incomplete"
+    assert "package-lock.json" in by_name["dependencies"].summary
+
+    # Missing tool inside container (exit 127) -> incomplete
+    missing_runner = FakeContainerRunner(lambda **kw: ContainerResult(returncode=127, stdout=b"sh: eslint: not found"))
+    inc = run_checks(tmp_path, ["lint"], runner=missing_runner)
+    assert inc.results[0].status == "incomplete"
+
+    # Present package-lock.json without offline advisory DB -> still fail-closed incomplete (never host npm install)
+    (tmp_path / "package-lock.json").write_text("{}", encoding="utf-8")
+    dep_with_lock = run_checks(tmp_path, ["dependencies"])
+    assert dep_with_lock.results[0].status == "incomplete"
+
+
+def test_go_toolchain_vet_build_tests_and_fail_closed_deps(tmp_path):
+    (tmp_path / "go.mod").write_text("module example.com/svc\n\ngo 1.22\n", encoding="utf-8")
+
+    def handler(**kwargs):
+        assert kwargs["image"] == "sentinel-checks-go:local"
+        assert kwargs["entrypoint"] == "sh"
+        cmd = " ".join(kwargs["command"])
+        assert "GOPROXY=off" in cmd
+        if "go vet" in cmd:
+            return ContainerResult(returncode=1, stdout=b"./pkg/main.go:12:3: secret printf format mismatch\n")
+        if "go build ./..." in cmd:
+            return ContainerResult(returncode=2, stdout=b"pkg/main.go:8:2: undefined: secretSym\n")
+        if "go test" in cmd:
+            return ContainerResult(returncode=1, stdout=b"FAIL\texample.com/svc\tsecret panic\n")
+        return ContainerResult(returncode=0, stdout=b"")
+
+    runner = FakeContainerRunner(handler)
+    report = run_checks(tmp_path, ["lint", "types", "tests", "dependencies"], runner=runner)
+    by_name = {r.name: r for r in report.results}
+
+    assert by_name["lint"].status == "failed"
+    assert by_name["lint"].issues[0].path == "pkg/main.go"
+    assert by_name["lint"].issues[0].line == 12
+    assert "secret printf" not in report.model_dump_json()
+
+    assert by_name["types"].status == "failed"
+    assert by_name["types"].issues[0].rule == "go-compile"
+    assert by_name["types"].issues[0].line == 8
+
+    assert by_name["tests"].status == "failed"
+    assert "secret panic" not in report.model_dump_json()
+
+    assert by_name["dependencies"].status == "incomplete"
+    assert "go.sum" in by_name["dependencies"].summary
+
+
+def test_language_test_template_registry_and_non_python_fail_closed():
+    py_tpl = get_test_template("python")
+    ts_tpl = get_test_template("typescript")
+    go_tpl = get_test_template("go")
+    assert py_tpl is not None and py_tpl.runner_supported is True and py_tpl.framework == "pytest"
+    assert ts_tpl is not None and ts_tpl.runner_supported is False and ts_tpl.framework == "vitest"
+    assert go_tpl is not None and go_tpl.runner_supported is False and go_tpl.framework == "go-test"
+    assert get_test_template("unknown_lang") is None
+
+    go_finding = Finding(
+        id="LOGIC-GO-1",
+        category=FindingCategory.LOGIC,
+        severity=Severity.HIGH,
+        file_path="services/cleanup.go",
+        start_line=4,
+        end_line=4,
+        title="Deferred Call Inside Loop",
+        explanation="Defer in loop.",
+    )
+    out = run_test_synthesis_node({"candidate_findings": [go_finding], "head_files": {"services/cleanup.go": "package s\n"}})
+    assert out["repro_tests"] == {}
+    assert go_finding.proof_status == ProofStatus.UNTESTED

@@ -4,12 +4,14 @@ and manages the hardened sandbox execution loop with bounded traceback repair.
 """
 
 import ast
+from dataclasses import dataclass
 import json
 import textwrap
 from typing import Any, Dict, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from sentinel.harness.sandbox import execute_test_script
+from sentinel.languages import get_language_for_path
 from sentinel.llm import get_llm_client
 from sentinel.runtime import get_active_config
 from sentinel.state import (
@@ -25,6 +27,70 @@ class SynthesizedTest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     script: str = Field(min_length=1, max_length=12000)
     rationale: str = Field(min_length=1, max_length=1000)
+
+
+@dataclass(frozen=True)
+class LanguageTestTemplate:
+    """Declarative reproduction test framework metadata per language."""
+
+    language: str
+    framework: str
+    test_filename: str
+    runner_supported: bool
+    example_hint: str
+
+
+LANGUAGE_TEST_TEMPLATES: dict[str, LanguageTestTemplate] = {
+    "python": LanguageTestTemplate(
+        language="python",
+        framework="pytest",
+        test_filename="test_repro.py",
+        runner_supported=True,
+        example_hint="Define a standalone pytest test_ function asserting expected safe behavior.",
+    ),
+    "typescript": LanguageTestTemplate(
+        language="typescript",
+        framework="vitest",
+        test_filename="repro.test.ts",
+        runner_supported=False,
+        example_hint="Vitest unit test (requires prepared Node/TS sandbox image).",
+    ),
+    "javascript": LanguageTestTemplate(
+        language="javascript",
+        framework="vitest",
+        test_filename="repro.test.js",
+        runner_supported=False,
+        example_hint="Vitest unit test (requires prepared Node/JS sandbox image).",
+    ),
+    "go": LanguageTestTemplate(
+        language="go",
+        framework="go-test",
+        test_filename="repro_test.go",
+        runner_supported=False,
+        example_hint="Go testing.T test (requires prepared Go sandbox image).",
+    ),
+    "java": LanguageTestTemplate(
+        language="java",
+        framework="junit5",
+        test_filename="ReproTest.java",
+        runner_supported=False,
+        example_hint="JUnit 5 test (requires prepared JVM sandbox image).",
+    ),
+    "rust": LanguageTestTemplate(
+        language="rust",
+        framework="cargo-test",
+        test_filename="repro_test.rs",
+        runner_supported=False,
+        example_hint="Rust #[test] function (requires prepared Cargo sandbox image).",
+    ),
+}
+
+
+def get_test_template(language: Optional[str]) -> Optional[LanguageTestTemplate]:
+    """Return reproduction test framework template metadata for a language."""
+    if not language:
+        return None
+    return LANGUAGE_TEST_TEMPLATES.get(language.lower())
 
 
 def _sanitize_traceback(output: str, limit: int = 2000) -> str:
@@ -141,6 +207,10 @@ def test_synthesis_node(state: PRReviewState) -> Dict[str, Any]:
 
     for finding in candidate_findings:
         if finding.category == FindingCategory.LOGIC:
+            template = get_test_template(get_language_for_path(finding.file_path))
+            if template is None or not template.runner_supported:
+                finding.proof_status = ProofStatus.UNTESTED
+                continue
             script = synthesize_reproduction_test(finding, state)
             used_llm = False
             if not script.strip() and config.provider != "heuristics" and not finding.hypothesis:
