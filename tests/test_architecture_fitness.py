@@ -24,6 +24,7 @@ def test_forbidden_internal_dependencies():
     index = RepositoryIndex(sources)
     cfg = SentinelConfig(
         quality_forbidden_dependencies={
+            "sentinel.languages": ["sentinel.graph", "sentinel.cli", "sentinel.github", "sentinel.quality", "sentinel.agents"],
             "sentinel.quality": ["sentinel.cli", "sentinel.github", "sentinel.mcp_server"],
             "sentinel.snapshot": ["sentinel.graph", "sentinel.cli", "sentinel.github"],
             "sentinel.container": ["sentinel.graph", "sentinel.cli", "sentinel.github"],

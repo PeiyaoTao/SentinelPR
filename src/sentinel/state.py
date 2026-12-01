@@ -119,6 +119,7 @@ class ASTSymbolScope(BaseModel):
     """An AST-derived symbol scope intersected with changed lines."""
     symbol_name: str
     symbol_type: str  # function, method, class, module
+    language: str = "python"
     file_path: str
     start_line: int
     end_line: int
