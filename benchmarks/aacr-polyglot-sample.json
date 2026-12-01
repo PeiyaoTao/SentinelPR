@@ -1,0 +1,148 @@
+[
+  {
+    "id": "aacr-ts-01-sql-template",
+    "repo": "sample/ts-search",
+    "language": "typescript",
+    "diff": "diff --git a/api/search.ts b/api/search.ts\n--- a/api/search.ts\n+++ b/api/search.ts\n@@ -1,3 +1,3 @@\n export function findUser(db: any, username: string) {\n-  return db.query(\"SELECT * FROM users WHERE name = $1\", [username]);\n+  return db.query(`SELECT * FROM users WHERE name = '${username}'`);\n }\n",
+    "base_files": {
+      "api/search.ts": "export function findUser(db: any, username: string) {\n  return db.query(\"SELECT * FROM users WHERE name = $1\", [username]);\n}\n"
+    },
+    "head_files": {
+      "api/search.ts": "export function findUser(db: any, username: string) {\n  return db.query(`SELECT * FROM users WHERE name = '${username}'`);\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "api/search.ts",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "SQL injection via template string interpolation in db.query"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ts-02-off-by-one",
+    "repo": "sample/ts-paginator",
+    "language": "typescript",
+    "diff": "diff --git a/api/paginator.ts b/api/paginator.ts\n--- a/api/paginator.ts\n+++ b/api/paginator.ts\n@@ -1,5 +1,5 @@\n export function lastItem(items: string[]): string {\n   if (items.length === 0) {\n     return \"\";\n   }\n-  return items[items.length - 1];\n+  return items[items.length];\n }\n",
+    "base_files": {
+      "api/paginator.ts": "export function lastItem(items: string[]): string {\n  if (items.length === 0) {\n    return \"\";\n  }\n  return items[items.length - 1];\n}\n"
+    },
+    "head_files": {
+      "api/paginator.ts": "export function lastItem(items: string[]): string {\n  if (items.length === 0) {\n    return \"\";\n  }\n  return items[items.length];\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "api/paginator.ts",
+        "line": 5,
+        "category": "LOGIC",
+        "description": "Off-by-one out-of-bounds read returning undefined instead of last item"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ts-03-clean-perimeter",
+    "repo": "sample/ts-orders",
+    "language": "typescript",
+    "diff": "diff --git a/api/orders.ts b/api/orders.ts\n--- a/api/orders.ts\n+++ b/api/orders.ts\n@@ -1,3 +1,6 @@\n export function createOrder(qty: unknown): number {\n+  if (typeof qty !== \"number\" || !Number.isInteger(qty) || qty <= 0) {\n+    throw new Error(\"Invalid quantity\");\n+  }\n   return qty;\n }\n",
+    "base_files": {
+      "api/orders.ts": "export function createOrder(qty: unknown): number {\n  return Number(qty);\n}\n"
+    },
+    "head_files": {
+      "api/orders.ts": "export function createOrder(qty: unknown): number {\n  if (typeof qty !== \"number\" || !Number.isInteger(qty) || qty <= 0) {\n    throw new Error(\"Invalid quantity\");\n  }\n  return qty;\n}\n"
+    },
+    "ground_truth": []
+  },
+  {
+    "id": "aacr-go-01-exec-shell",
+    "repo": "sample/go-runner",
+    "language": "go",
+    "diff": "diff --git a/handlers/run.go b/handlers/run.go\n--- a/handlers/run.go\n+++ b/handlers/run.go\n@@ -1,5 +1,5 @@\n package handlers\n import \"os/exec\"\n func RunTask(arg string) *exec.Cmd {\n-\treturn exec.Command(\"echo\", arg)\n+\treturn exec.Command(\"sh\", \"-c\", arg)\n }\n",
+    "base_files": {
+      "handlers/run.go": "package handlers\nimport \"os/exec\"\nfunc RunTask(arg string) *exec.Cmd {\n\treturn exec.Command(\"echo\", arg)\n}\n"
+    },
+    "head_files": {
+      "handlers/run.go": "package handlers\nimport \"os/exec\"\nfunc RunTask(arg string) *exec.Cmd {\n\treturn exec.Command(\"sh\", \"-c\", arg)\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "handlers/run.go",
+        "line": 4,
+        "category": "SECURITY",
+        "description": "Command injection via exec.Command(\"sh\", \"-c\", arg)"
+      }
+    ]
+  },
+  {
+    "id": "aacr-go-02-defer-loop",
+    "repo": "sample/go-cleanup",
+    "language": "go",
+    "diff": "diff --git a/services/cleanup.go b/services/cleanup.go\n--- a/services/cleanup.go\n+++ b/services/cleanup.go\n@@ -1,5 +1,5 @@\n package services\n func CloseAll(items []func()) {\n \tfor _, fn := range items {\n-\t\tfn()\n+\t\tdefer fn()\n \t}\n }\n",
+    "base_files": {
+      "services/cleanup.go": "package services\nfunc CloseAll(items []func()) {\n\tfor _, fn := range items {\n\t\tfn()\n\t}\n}\n"
+    },
+    "head_files": {
+      "services/cleanup.go": "package services\nfunc CloseAll(items []func()) {\n\tfor _, fn := range items {\n\t\tdefer fn()\n\t}\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "services/cleanup.go",
+        "line": 4,
+        "category": "LOGIC",
+        "description": "Defer called inside loop accumulates until function return"
+      }
+    ]
+  },
+  {
+    "id": "aacr-java-01-sql-concat",
+    "repo": "sample/java-users",
+    "language": "java",
+    "diff": "diff --git a/controllers/UserController.java b/controllers/UserController.java\n--- a/controllers/UserController.java\n+++ b/controllers/UserController.java\n@@ -1,5 +1,5 @@\n public class UserController {\n   public void load(java.sql.Statement stmt, String id) throws Exception {\n-    stmt.executeQuery(\"SELECT * FROM users\");\n+    stmt.executeQuery(\"SELECT * FROM users WHERE id = '\" + id + \"'\");\n   }\n }\n",
+    "base_files": {
+      "controllers/UserController.java": "public class UserController {\n  public void load(java.sql.Statement stmt, String id) throws Exception {\n    stmt.executeQuery(\"SELECT * FROM users\");\n  }\n}\n"
+    },
+    "head_files": {
+      "controllers/UserController.java": "public class UserController {\n  public void load(java.sql.Statement stmt, String id) throws Exception {\n    stmt.executeQuery(\"SELECT * FROM users WHERE id = '\" + id + \"'\");\n  }\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "controllers/UserController.java",
+        "line": 3,
+        "category": "SECURITY",
+        "description": "SQL injection via string concatenation in Statement.executeQuery"
+      }
+    ]
+  },
+  {
+    "id": "aacr-rust-01-perimeter-unwrap",
+    "repo": "sample/rust-routes",
+    "language": "rust",
+    "diff": "diff --git a/routes/items.rs b/routes/items.rs\n--- a/routes/items.rs\n+++ b/routes/items.rs\n@@ -1,3 +1,3 @@\n pub fn parse_id(raw: &str) -> i32 {\n-    raw.parse::<i32>().unwrap_or(0)\n+    raw.parse::<i32>().unwrap()\n }\n",
+    "base_files": {
+      "routes/items.rs": "pub fn parse_id(raw: &str) -> i32 {\n    raw.parse::<i32>().unwrap_or(0)\n}\n"
+    },
+    "head_files": {
+      "routes/items.rs": "pub fn parse_id(raw: &str) -> i32 {\n    raw.parse::<i32>().unwrap()\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "routes/items.rs",
+        "line": 2,
+        "category": "LOGIC",
+        "description": "Unchecked .unwrap() in PERIMETER route can panic on invalid input"
+      }
+    ]
+  },
+  {
+    "id": "aacr-rust-02-clean-internal",
+    "repo": "sample/rust-domain",
+    "language": "rust",
+    "diff": "diff --git a/domain/math.rs b/domain/math.rs\n--- a/domain/math.rs\n+++ b/domain/math.rs\n@@ -1,3 +1,3 @@\n pub fn clamp_pct(v: i32) -> i32 {\n-    v\n+    v.clamp(0, 100)\n }\n",
+    "base_files": {
+      "domain/math.rs": "pub fn clamp_pct(v: i32) -> i32 {\n    v\n}\n"
+    },
+    "head_files": {
+      "domain/math.rs": "pub fn clamp_pct(v: i32) -> i32 {\n    v.clamp(0, 100)\n}\n"
+    },
+    "ground_truth": []
+  }
+]

@@ -1,0 +1,130 @@
+{
+  "aacr-ts-01-sql-template": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {"content": "{\"findings\": []}"}
+      }],
+      "usage": {"prompt_tokens": 180, "completion_tokens": 10, "total_tokens": 190}
+    },
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"decision\": \"ACCEPT\", \"reason\": \"Template string interpolates username directly into db.query SQL string.\", \"evidence\": [{\"file_path\": \"api/search.ts\", \"line\": 2}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 160, "completion_tokens": 30, "total_tokens": 190}
+    }
+  ],
+  "aacr-ts-02-off-by-one": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"findings\": [{\"file_path\": \"api/paginator.ts\", \"start_line\": 5, \"end_line\": 5, \"category\": \"LOGIC\", \"severity\": \"HIGH\", \"title\": \"Off-by-one out-of-bounds array index\", \"explanation\": \"items[items.length] is always out of bounds and returns undefined.\", \"suggested_fix\": \"Return items[items.length - 1].\", \"confidence\": \"high\", \"evidence\": [{\"file_path\": \"api/paginator.ts\", \"line\": 5}]}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 190, "completion_tokens": 80, "total_tokens": 270}
+    },
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"decision\": \"ACCEPT\", \"reason\": \"Line 5 accesses items[items.length] which is always undefined in TypeScript/JS arrays.\", \"evidence\": [{\"file_path\": \"api/paginator.ts\", \"line\": 5}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 150, "completion_tokens": 30, "total_tokens": 180}
+    }
+  ],
+  "aacr-ts-03-clean-perimeter": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {"content": "{\"findings\": []}"}
+      }],
+      "usage": {"prompt_tokens": 170, "completion_tokens": 10, "total_tokens": 180}
+    }
+  ],
+  "aacr-go-01-exec-shell": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {"content": "{\"findings\": []}"}
+      }],
+      "usage": {"prompt_tokens": 180, "completion_tokens": 10, "total_tokens": 190}
+    },
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"decision\": \"ACCEPT\", \"reason\": \"exec.Command invokes sh -c with dynamic argument arg.\", \"evidence\": [{\"file_path\": \"handlers/run.go\", \"line\": 4}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 160, "completion_tokens": 30, "total_tokens": 190}
+    }
+  ],
+  "aacr-go-02-defer-loop": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {"content": "{\"findings\": []}"}
+      }],
+      "usage": {"prompt_tokens": 170, "completion_tokens": 10, "total_tokens": 180}
+    },
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"decision\": \"ACCEPT\", \"reason\": \"defer fn() executes inside a for loop body and defers execution until CloseAll returns.\", \"evidence\": [{\"file_path\": \"services/cleanup.go\", \"line\": 4}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 150, "completion_tokens": 30, "total_tokens": 180}
+    }
+  ],
+  "aacr-java-01-sql-concat": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {"content": "{\"findings\": []}"}
+      }],
+      "usage": {"prompt_tokens": 180, "completion_tokens": 10, "total_tokens": 190}
+    },
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"decision\": \"ACCEPT\", \"reason\": \"Statement.executeQuery receives string concatenation with id.\", \"evidence\": [{\"file_path\": \"controllers/UserController.java\", \"line\": 3}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 160, "completion_tokens": 30, "total_tokens": 190}
+    }
+  ],
+  "aacr-rust-01-perimeter-unwrap": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {"content": "{\"findings\": []}"}
+      }],
+      "usage": {"prompt_tokens": 170, "completion_tokens": 10, "total_tokens": 180}
+    },
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"decision\": \"ACCEPT\", \"reason\": \"PERIMETER handler calls .unwrap() directly on parsed input.\", \"evidence\": [{\"file_path\": \"routes/items.rs\", \"line\": 2}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 150, "completion_tokens": 30, "total_tokens": 180}
+    }
+  ],
+  "aacr-rust-02-clean-internal": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {"content": "{\"findings\": []}"}
+      }],
+      "usage": {"prompt_tokens": 160, "completion_tokens": 10, "total_tokens": 170}
+    }
+  ]
+}
