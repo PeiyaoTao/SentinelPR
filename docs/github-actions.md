@@ -26,12 +26,14 @@ The workflows already request permissions; avoid broadening unrelated token perm
 | Actions variable | Default when unset | Effect |
 | --- | --- | --- |
 | `SENTINEL_LLM_PROVIDER` | Auto-detection from available provider keys | Select provider, or `heuristics` |
-| `FRONTIER_MODEL` | Provider configuration default | Model for optional review stages |
-| `FAST_MODEL` | Provider configuration default | Legacy tier configuration/report label; current stages use frontier |
+| `FRONTIER_MODEL` | Provider configuration default | High-reasoning model for logic/concurrency, security quality, and project assessment |
+| `FAST_MODEL` | Provider configuration default | Fast model for anti-bloat, pattern findings, and routine quality advice |
 | `SENTINEL_BASE_URL` | Provider endpoint | Custom compatible endpoint |
 | `SENTINEL_LLM_CRITIC` | `true` | Enable code-finding contextual critic |
 | `SENTINEL_LLM_QUALITY` | `true` | Enable contextual quality advice |
 | `SENTINEL_LLM_MAX_EVIDENCE_ROUNDS` | `1` | Bounded follow-up evidence rounds per review stage |
+| `SENTINEL_LLM_MAX_CONCURRENCY` | `4` | Bounded concurrent workers across independent critic/quality groups |
+| `SENTINEL_LLM_ADAPTIVE_BUDGET` | `true` | Adapt critic/quality call caps for large PRs within hard safety ceilings |
 | `SENTINEL_QUALITY_MAX_GROUPS` | `5` | Maximum additional quality calls; `0` prevents calls |
 | `SENTINEL_QUALITY_CONTEXT_CHARS` | `18000` | Quality observation/excerpt payload budget |
 | `SENTINEL_LLM_TIMEOUT_SECONDS` | `240` | Hard per-request deadline |

@@ -1,9 +1,12 @@
 """Bounded contextual advice; static observations and gate outcomes remain independent."""
+from concurrent.futures import ThreadPoolExecutor
+import contextvars
 import json
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from sentinel.config import SentinelConfig
 from sentinel.llm import LLMClient, get_llm_client
+from sentinel.llm_budget import adaptive_stage_limits
 from sentinel.quality.models import AdviceDecision, ContextualAdvice, QualityFinding, QualityReview, SourceLocation
 from sentinel.quality.ranking import group_observations, review_selection
 from sentinel.runtime import get_active_config
@@ -64,6 +67,13 @@ def validate_decision(raw: str, payload: dict, group: list[QualityFinding]) -> A
     return decision
 
 
+def select_quality_tier(group: list[QualityFinding]) -> Literal["fast", "frontier"]:
+    """Use frontier tier for security observations and fast tier for routine quality advice."""
+    if any(f.category == "security" for f in group):
+        return "frontier"
+    return "fast"
+
+
 def assess_group(
     group: list[QualityFinding],
     index,
@@ -71,11 +81,15 @@ def assess_group(
     client=None,
 ) -> tuple[ContextualAdvice, bool]:
     active_config = get_active_config(config)
+    tier = select_quality_tier(group)
+    model_name = active_config.frontier_model if tier == "frontier" else active_config.fast_model
+    if isinstance(client, LLMClient):
+        model_name = client.model
     item = ContextualAdvice(
         fingerprints=[f.fingerprint for f in group],
         subject=group[0].subject,
         status="insufficient_context",
-        model=active_config.frontier_model,
+        model=model_name,
     )
     payload, complete = build_context(group, index, active_config.llm_quality_context_chars)
     item.context_hashes = {e["file_path"]: index.hashes[e["file_path"]] for e in payload["excerpts"]}
@@ -87,7 +101,7 @@ def assess_group(
         item.limitation = "Complete observed source did not fit the context budget; no change recommendation established."
         return item, False
     try:
-        reviewer = client if client is not None else get_llm_client(tier="frontier", stage="quality", config=active_config)
+        reviewer = client if client is not None else get_llm_client(tier=tier, stage="quality", config=active_config)
         rounds = 0
         while True:
             if isinstance(reviewer, LLMClient):
@@ -111,6 +125,7 @@ def assess_group(
                     AdviceDecision,
                     max_chars=16000,
                     validator=_validate,
+                    cache_scope=dict(item.context_hashes),
                 )
             else:
                 raw = reviewer.complete(
@@ -152,22 +167,46 @@ def contextual_quality_node(state):
         review.limitations.append("Contextual quality review disabled; recommendations have not been evaluated against surrounding code.")
         return {"quality_review": review}
     groups = group_observations(review.findings)
+    selected = review_selection(groups, state["quality_index"])
+    changed_py_files = len([p for p in state.get("changed_files", []) if p.endswith(".py")])
+    _, max_groups = adaptive_stage_limits(config, changed_py_files)
+
+    to_assess = selected[:max_groups]
+    overflow = selected[max_groups:]
+
+    if len(to_assess) > 1 and config.llm_max_concurrency > 1:
+        workers = min(config.llm_max_concurrency, len(to_assess))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [
+                pool.submit(
+                    contextvars.copy_context().run,
+                    assess_group,
+                    group,
+                    state["quality_index"],
+                    config,
+                )
+                for group, _ in to_assess
+            ]
+            assessed = [future.result() for future in futures]
+    else:
+        assessed = [assess_group(group, state["quality_index"], config) for group, _ in to_assess]
+
     calls = 0
-    for group, selection_reason in review_selection(groups, state["quality_index"]):
-        if calls >= config.llm_quality_max_groups:
-            item = ContextualAdvice(
-                fingerprints=[f.fingerprint for f in group],
-                subject=group[0].subject,
-                status="budget_exhausted",
-                limitation="Contextual quality call budget exhausted; observation remains unassessed.",
-            )
-        else:
-            item, called = assess_group(group, state["quality_index"], config)
-            calls += int(called)
+    for (item, called), (_, selection_reason) in zip(assessed, to_assess):
+        calls += int(called)
         item.selection_reason = selection_reason
         review.contextual_advice.append(item)
+    for group, selection_reason in overflow:
+        item = ContextualAdvice(
+            fingerprints=[f.fingerprint for f in group],
+            subject=group[0].subject,
+            status="budget_exhausted",
+            limitation="Contextual quality call budget exhausted; observation remains unassessed.",
+            selection_reason=selection_reason,
+        )
+        review.contextual_advice.append(item)
     review.limitations.append(
-        f"Contextual quality review: {calls} call(s), budget {config.llm_quality_max_groups}. "
+        f"Contextual quality review: {calls} call(s), budget {max_groups}. "
         "Citations validate supplied locations, not the truth of model reasoning. Impact and benefit are model estimates; no gate verdict changes."
     )
     return {"quality_review": review}

@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from functools import wraps
 import hashlib
 import json
+import threading
 import time
 from typing import Any
 
@@ -18,6 +19,7 @@ class ReviewBudget:
     incomplete: bool = False
     snapshot: str = ""
     review_seconds: float = field(default_factory=lambda: default_config.llm_review_seconds)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def remaining_seconds(self) -> float:
         return self.review_seconds - (time.monotonic() - self.started)
@@ -29,19 +31,49 @@ active_budget: ContextVar[ReviewBudget | None] = ContextVar("review_budget", def
 def set_review_snapshot(files: dict[str, str]) -> None:
     budget = active_budget.get()
     if budget is not None:
-        budget.snapshot = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+        with budget._lock:
+            budget.snapshot = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
+def stage_time_limit(stage: str, config: SentinelConfig, budget: ReviewBudget) -> float:
+    """Compute bounded per-request deadline, reserving a 30% wall-clock floor for advisory quality stages."""
+    remaining = budget.remaining_seconds()
+    if stage in {"critic", "test_synthesizer"} and config.llm_quality_enabled and budget.review_seconds >= 60.0:
+        remaining -= 0.30 * budget.review_seconds
+    return max(0.0, min(float(config.llm_timeout_seconds), remaining))
 
 
 def stage_output_token_cap(stage: str, config: SentinelConfig, remaining_tokens: int) -> int:
-    """Allocate output tokens with priority for proof synthesis and critic stages."""
+    """Allocate output tokens with a 30% protected floor for quality/project stages when budget permits."""
     if remaining_tokens <= 0:
         return 0
+    if (
+        stage in {"critic", "test_synthesizer"}
+        and config.llm_quality_enabled
+        and config.llm_review_output_tokens >= 2 * config.llm_max_output_tokens
+    ):
+        protected_floor = int(0.30 * config.llm_review_output_tokens)
+        available = remaining_tokens - protected_floor
+        if available <= 0:
+            return 0
+        return min(config.llm_max_output_tokens, available)
     cap = min(config.llm_max_output_tokens, remaining_tokens)
     if stage in {"quality", "project"} and config.llm_review_output_tokens >= 16384:
-        # Preserve a small safety margin for earlier/higher-priority evidence stages if budget is tight.
         advisory_ceiling = max(1024, config.llm_max_output_tokens)
         return min(cap, advisory_ceiling)
     return cap
+
+
+def adaptive_stage_limits(config: SentinelConfig, changed_py_files: int) -> tuple[int, int]:
+    """Scale critic/quality call caps smoothly within hard safety ceilings for large PRs."""
+    critic_base = config.llm_critic_max_findings
+    quality_base = config.llm_quality_max_groups
+    if not config.llm_adaptive_budget or changed_py_files <= 10:
+        return critic_base, quality_base
+    extra_files = changed_py_files - 10
+    critic_cap = 0 if critic_base == 0 else min(critic_base + extra_files // 5, max(critic_base, 16))
+    quality_cap = 0 if quality_base == 0 else min(quality_base + extra_files // 8, max(quality_base, 10))
+    return critic_cap, quality_cap
 
 
 def bounded_review(function):

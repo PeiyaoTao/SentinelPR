@@ -55,6 +55,8 @@ class SentinelConfig(BaseModel):
     llm_review_output_tokens: int = Field(default=65536, gt=0)
     llm_cache_dir: str = ""
     llm_max_evidence_rounds: int = Field(default=1, ge=0, le=2)
+    llm_max_concurrency: int = Field(default=4, ge=1, le=8)
+    llm_adaptive_budget: bool = True
 
     # Optional contextual criticism; model decisions never establish proof.
     llm_critic_enabled: bool = True
@@ -194,12 +196,19 @@ def load_config_from_env() -> SentinelConfig:
             raise ValueError("SENTINEL_LLM_QUALITY must be true or false")
         values["llm_quality_enabled"] = quality_setting.lower() == "true"
 
+    adaptive_setting = os.getenv("SENTINEL_LLM_ADAPTIVE_BUDGET")
+    if adaptive_setting is not None:
+        if adaptive_setting.lower() not in {"true", "false"}:
+            raise ValueError("SENTINEL_LLM_ADAPTIVE_BUDGET must be true or false")
+        values["llm_adaptive_budget"] = adaptive_setting.lower() == "true"
+
     for env, field in (
         ("SENTINEL_QUALITY_MAX_GROUPS", "llm_quality_max_groups"),
         ("SENTINEL_QUALITY_CONTEXT_CHARS", "llm_quality_context_chars"),
         ("SENTINEL_LLM_MAX_OUTPUT_TOKENS", "llm_max_output_tokens"),
         ("SENTINEL_LLM_REVIEW_OUTPUT_TOKENS", "llm_review_output_tokens"),
         ("SENTINEL_LLM_MAX_EVIDENCE_ROUNDS", "llm_max_evidence_rounds"),
+        ("SENTINEL_LLM_MAX_CONCURRENCY", "llm_max_concurrency"),
     ):
         if env in os.environ:
             values[field] = int(os.environ[env])

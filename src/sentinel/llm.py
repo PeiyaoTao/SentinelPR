@@ -10,13 +10,14 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Protocol, TypeVar
 
 from pydantic import BaseModel
 
 from sentinel.config import SentinelConfig, resolve_llm_credentials
-from sentinel.llm_budget import active_budget, stage_output_token_cap
+from sentinel.llm_budget import active_budget, stage_output_token_cap, stage_time_limit
 from sentinel.runtime import get_active_config, get_active_transport
 
 T = TypeVar("T", bound=BaseModel)
@@ -88,6 +89,7 @@ class RecordingTransport:
     def __init__(self, inner: Optional[LLMTransport] = None):
         self.inner: LLMTransport = inner or SubprocessHTTPTransport()
         self.records: list[dict[str, Any]] = []
+        self._lock = threading.Lock()
 
     def send(
         self,
@@ -98,7 +100,8 @@ class RecordingTransport:
     ) -> Any:
         data = self.inner.send(endpoint, headers, payload, timeout)
         safe_payload = {k: v for k, v in payload.items() if k != "api_key"}
-        self.records.append({"endpoint": endpoint, "payload": safe_payload, "response": data})
+        with self._lock:
+            self.records.append({"endpoint": endpoint, "payload": safe_payload, "response": data})
         return data
 
     def save_cassette(self, path: str | Path) -> None:
@@ -114,6 +117,7 @@ class ReplayTransport:
         self._responses = list(responses)
         self._index = 0
         self.requests: list[dict[str, Any]] = []
+        self._lock = threading.Lock()
 
     @classmethod
     def from_cassette(cls, path: str | Path) -> "ReplayTransport":
@@ -127,11 +131,12 @@ class ReplayTransport:
         payload: Dict[str, Any],
         timeout: float,
     ) -> Any:
-        self.requests.append({"endpoint": endpoint, "payload": payload, "timeout": timeout})
-        if self._index >= len(self._responses):
-            raise LLMResponseError("replay_exhausted")
-        item = self._responses[self._index]
-        self._index += 1
+        with self._lock:
+            self.requests.append({"endpoint": endpoint, "payload": payload, "timeout": timeout})
+            if self._index >= len(self._responses):
+                raise LLMResponseError("replay_exhausted")
+            item = self._responses[self._index]
+            self._index += 1
         if isinstance(item, BaseException):
             raise item
         if callable(item):
@@ -169,6 +174,7 @@ class LLMClient:
         messages: List[Dict[str, str]],
         json_mode: bool = False,
         validator: Optional[Callable[[str], Any]] = None,
+        cache_scope: Optional[dict[str, str]] = None,
     ) -> str:
         """
         Sends chat completion request to the configured LLM endpoint.
@@ -198,10 +204,11 @@ class LLMClient:
             "usage": None,
         }
         if budget:
-            budget.calls.append(record)
+            with budget._lock:
+                budget.calls.append(record)
         started = time.monotonic()
         try:
-            cached = self._cache_path(endpoint, payload)
+            cached = self._cache_path(endpoint, payload, cache_scope=cache_scope)
             if cached and cached.exists() and time.time() - cached.stat().st_mtime < 86400:
                 data = json.loads(cached.read_text(encoding="utf-8"))
                 content = self._content(data)
@@ -218,14 +225,15 @@ class LLMClient:
 
             timeout = float(self.config.llm_timeout_seconds)
             if budget:
-                timeout = min(timeout, budget.remaining_seconds())
-                remaining = self.config.llm_review_output_tokens - budget.reserved_tokens
-                stage_cap = stage_output_token_cap(self.stage, self.config, remaining)
-                if timeout <= 0 or stage_cap <= 0:
-                    record["status"] = "budget_exhausted"
-                    raise RuntimeError("Shared LLM review budget exhausted")
-                payload["max_tokens"] = min(payload["max_tokens"], stage_cap)
-                budget.reserved_tokens += payload["max_tokens"]
+                with budget._lock:
+                    timeout = stage_time_limit(self.stage, self.config, budget)
+                    remaining = self.config.llm_review_output_tokens - budget.reserved_tokens
+                    stage_cap = stage_output_token_cap(self.stage, self.config, remaining)
+                    if timeout <= 0 or stage_cap <= 0:
+                        record["status"] = "budget_exhausted"
+                        raise RuntimeError("Shared LLM review budget exhausted")
+                    payload["max_tokens"] = min(payload["max_tokens"], stage_cap)
+                    budget.reserved_tokens += payload["max_tokens"]
             record["output_token_cap"] = payload["max_tokens"]
             print(
                 f"SentinelPR LLM [{self.stage}]: starting {self.model}; deadline {timeout:.0f}s, output cap {payload['max_tokens']}",
@@ -244,7 +252,8 @@ class LLMClient:
             # Settle the reservation even if content validation later rejects the answer.
             completion_tokens = usage.get("completion_tokens") if isinstance(usage, dict) else None
             if budget and type(completion_tokens) is int and completion_tokens >= 0:
-                budget.reserved_tokens += completion_tokens - payload["max_tokens"]
+                with budget._lock:
+                    budget.reserved_tokens += completion_tokens - payload["max_tokens"]
                 record["charged_output_tokens"] = completion_tokens
             else:
                 record["charged_output_tokens"] = payload["max_tokens"]
@@ -255,7 +264,8 @@ class LLMClient:
                 except (ValueError, KeyError, TypeError, IndexError) as error:
                     record["status"] = "invalid_response"
                     if budget:
-                        budget.incomplete = True
+                        with budget._lock:
+                            budget.incomplete = True
                     raise LLMResponseError("invalid_response") from error
 
             record["status"] = "completed"
@@ -271,7 +281,8 @@ class LLMClient:
                 record["status"] = "timeout" if isinstance(error, subprocess.TimeoutExpired) else "failed"
             record["error_code"] = error.code if isinstance(error, LLMResponseError) else type(error).__name__
             if budget:
-                budget.incomplete = True
+                with budget._lock:
+                    budget.incomplete = True
             raise RuntimeError(f"LLM request {record['status']} ({record['error_code']}); no complete response available") from error
         finally:
             record["elapsed_seconds"] = round(time.monotonic() - started, 3)
@@ -287,6 +298,7 @@ class LLMClient:
         *,
         max_chars: int = 16000,
         validator: Optional[Callable[[T], None]] = None,
+        cache_scope: Optional[dict[str, str]] = None,
     ) -> T:
         """Complete a JSON-mode request, validate Pydantic schema and domain citations before caching."""
         parsed: dict[str, T] = {}
@@ -299,7 +311,7 @@ class LLMClient:
                 validator(model_obj)
             parsed["result"] = model_obj
 
-        raw = self.complete(messages, json_mode=True, validator=_validate)
+        raw = self.complete(messages, json_mode=True, validator=_validate, cache_scope=cache_scope)
         if "result" in parsed:
             return parsed["result"]
         model_obj = schema.model_validate_json(raw)
@@ -337,14 +349,20 @@ class LLMClient:
             raise LLMResponseError("empty_response")
         return content
 
-    def _cache_path(self, endpoint: str, payload: Dict[str, Any]) -> Optional[Path]:
+    def _cache_path(
+        self,
+        endpoint: str,
+        payload: Dict[str, Any],
+        cache_scope: Optional[dict[str, str]] = None,
+    ) -> Optional[Path]:
         if not self.config.llm_cache_dir:
             return None
         budget = active_budget.get()
         policy = self.config.model_dump(exclude={"api_key", "llm_cache_dir"})
+        scope_value: Any = {"excerpt_hashes": cache_scope} if cache_scope is not None else (budget.snapshot if budget else "")
         key = hashlib.sha256(
             json.dumps(
-                [endpoint, payload, reviewer_implementation_hash(), policy, budget.snapshot if budget else ""],
+                [endpoint, payload, reviewer_implementation_hash(), policy, scope_value],
                 sort_keys=True,
             ).encode()
         ).hexdigest()
