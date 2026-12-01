@@ -352,9 +352,28 @@ class RepositoryIndex:
                     new_excerpts.append(excerpt)
         return new_excerpts
 
+    @staticmethod
+    def _test_file_neighbors(candidates: set[str]) -> dict[str, set[str]]:
+        """Group test files (`test_*.py`, `*_test.py`) with matching source modules."""
+        stems: dict[str, list[str]] = {}
+        neighbors: dict[str, set[str]] = {p: set() for p in candidates}
+        for path in sorted(candidates):
+            stem = PurePosixPath(path).stem
+            if stem.startswith("test_"):
+                stems.setdefault(stem[len("test_"):], []).append(path)
+            elif stem.endswith("_test"):
+                stems.setdefault(stem[:-len("_test")], []).append(path)
+            else:
+                stems.setdefault(stem, []).append(path)
+        for group in stems.values():
+            if len(group) > 1:
+                for p in group:
+                    neighbors[p].update(other for other in group if other != p)
+        return neighbors
+
     def _file_adjacency(self, candidates: set[str]) -> dict[str, set[str]]:
         """Build undirected dependency/call/test adjacency over candidate Python paths."""
-        adj: dict[str, set[str]] = {p: set() for p in candidates}
+        adj = self._test_file_neighbors(candidates)
         for edge in self.dependencies:
             if edge.source in candidates and edge.target in candidates and edge.source != edge.target:
                 adj[edge.source].add(edge.target)
@@ -372,19 +391,6 @@ class RepositoryIndex:
                     dst = callee_sym.location.file_path
                     adj[src].add(dst)
                     adj[dst].add(src)
-        stems: dict[str, list[str]] = {}
-        for path in sorted(candidates):
-            stem = PurePosixPath(path).stem
-            if stem.startswith("test_"):
-                stems.setdefault(stem[len("test_"):], []).append(path)
-            elif stem.endswith("_test"):
-                stems.setdefault(stem[:-len("_test")], []).append(path)
-            else:
-                stems.setdefault(stem, []).append(path)
-        for group in stems.values():
-            if len(group) > 1:
-                for p in group:
-                    adj[p].update(other for other in group if other != p)
         return adj
 
     def build_semantic_bundles(self, file_paths: list[str], *, max_bundle_files: int = 4) -> list[list[str]]:

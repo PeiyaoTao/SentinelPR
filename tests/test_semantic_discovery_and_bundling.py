@@ -2,9 +2,24 @@
 import json
 import subprocess
 
+import pytest
+
 from sentinel.agents.critic import critic_agent_node
+from sentinel.agents.discovery import (
+    DiscoveryBatch,
+    DiscoveryCandidate,
+    DiscoveryCitation,
+    _map_discovered_findings,
+    _validate_discovery_batch,
+)
 from sentinel.config import SentinelConfig
-from sentinel.conventions import RepoConventions, build_prefix_cached_system, load_repo_conventions, select_rule_templates
+from sentinel.conventions import (
+    RepoConventions,
+    _parse_path_rules,
+    build_prefix_cached_system,
+    load_repo_conventions,
+    select_rule_templates,
+)
 from sentinel.graph import review_pr
 from sentinel.llm import ReplayTransport
 from sentinel.llm_budget import resolve_review_profile
@@ -247,3 +262,105 @@ def test_delta_files_and_expand_delta_scope(tmp_path):
     })
     scoped = idx.expand_delta_scope(["svc.py"], ["api.py", "svc.py", "unrelated.py"])
     assert scoped == ["api.py", "svc.py"]
+
+
+def test_parse_path_rules_handles_malformed_and_partial_entries():
+    assert _parse_path_rules(None) == ()
+    assert _parse_path_rules("{bad json") == ()
+    assert _parse_path_rules('{"glob": "a/*"}') == ()
+    raw = json.dumps([
+        "not-a-dict",
+        {"glob": "", "guidance": "missing glob"},
+        {"glob": "api/*", "guidance": "   "},
+        {"glob": " billing/* ", "guidance": " Check integer cents "},
+    ])
+    parsed = _parse_path_rules(raw)
+    assert len(parsed) == 1
+    assert parsed[0].pattern == "billing/*"
+    assert parsed[0].guidance == "Check integer cents"
+
+
+def test_discovery_validation_and_mapping_fail_closed():
+    excerpts = [{"file_path": "a.py", "start_line": 1, "end_line": 4, "source": "x = 1\ny = 2\n"}]
+    bad_range = DiscoveryBatch(
+        findings=[
+            DiscoveryCandidate(
+                file_path="a.py",
+                start_line=3,
+                end_line=2,
+                category="LOGIC",
+                severity="HIGH",
+                title="Bad range",
+                explanation="Inverted lines",
+                suggested_fix="Fix",
+                confidence="high",
+                evidence=[DiscoveryCitation(file_path="a.py", line=2)],
+            )
+        ]
+    )
+    with pytest.raises(ValueError, match="line range"):
+        _validate_discovery_batch(bad_range, excerpts)
+
+    bad_citation = DiscoveryBatch(
+        findings=[
+            DiscoveryCandidate(
+                file_path="a.py",
+                start_line=1,
+                end_line=2,
+                category="LOGIC",
+                severity="HIGH",
+                title="Missing line",
+                explanation="Out of bounds citation",
+                suggested_fix="Fix",
+                confidence="high",
+                evidence=[DiscoveryCitation(file_path="a.py", line=99)],
+            )
+        ]
+    )
+    with pytest.raises(ValueError, match="unavailable source"):
+        _validate_discovery_batch(bad_citation, excerpts)
+
+    mixed = DiscoveryBatch(
+        findings=[
+            DiscoveryCandidate(
+                file_path="outside.py",
+                start_line=1,
+                end_line=1,
+                category="LOGIC",
+                severity="HIGH",
+                title="Out of bundle",
+                explanation="Ignored",
+                suggested_fix="Fix",
+                confidence="high",
+                evidence=[DiscoveryCitation(file_path="a.py", line=1)],
+            ),
+            DiscoveryCandidate(
+                file_path="a.py",
+                start_line=2,
+                end_line=2,
+                category="SECURITY",
+                severity="CRITICAL",
+                title="Valid item",
+                explanation="Kept",
+                suggested_fix="Fix",
+                confidence="medium",
+                evidence=[DiscoveryCitation(file_path="a.py", line=2)],
+            ),
+        ]
+    )
+    mapped = _map_discovered_findings(mixed, {"a.py"}, [], {TrustZone.PERIMETER}, excerpts)
+    assert len(mapped) == 1
+    assert mapped[0].title == "Valid item"
+    assert mapped[0].hypothesis is True
+
+
+def test_semantic_bundles_cover_test_suffix_and_dependency_only_edges():
+    files = {
+        "models.py": "VALUE = 1\n",
+        "handler.py": "import models\nX = models.VALUE\n",
+        "handler_test.py": "def test_handler(): assert True\n",
+        "lonely.py": "Y = 2\n",
+    }
+    index = RepositoryIndex(files)
+    bundles = index.build_semantic_bundles(["handler.py", "models.py", "handler_test.py", "lonely.py"], max_bundle_files=4)
+    assert bundles == [["handler.py", "models.py", "handler_test.py"], ["lonely.py"]]

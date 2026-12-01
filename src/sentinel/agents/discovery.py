@@ -60,6 +60,63 @@ class DiscoveryBatch(BaseModel):
     findings: list[DiscoveryCandidate] = Field(default_factory=list, max_length=12)
 
 
+def _validate_discovery_batch(batch: DiscoveryBatch, excerpts: list[dict[str, Any]]) -> None:
+    """Validate discovered ranges and verify every citation points inside supplied excerpts."""
+    for item in batch.findings:
+        if item.end_line < item.start_line:
+            raise ValueError("Invalid discovery line range")
+        for citation in item.evidence:
+            if not any(
+                e["file_path"] == citation.file_path and e["start_line"] <= citation.line <= e["end_line"]
+                for e in excerpts
+            ):
+                raise ValueError("Discovery cited unavailable source")
+
+
+def _map_discovered_findings(
+    batch: DiscoveryBatch,
+    bundle_set: set[str],
+    symbols: list[ASTSymbolScope],
+    bundle_zones: set[TrustZone],
+    excerpts: list[dict[str, Any]],
+) -> list[Finding]:
+    """Filter low-confidence or out-of-scope hypotheses and convert accepted items to Findings."""
+    results: list[Finding] = []
+    default_zone = next(iter(bundle_zones), TrustZone.INTERNAL_CORE)
+    for item in batch.findings:
+        if item.confidence == "low" or item.file_path not in bundle_set:
+            continue
+        if not any(
+            e["file_path"] == item.file_path and e["start_line"] <= item.start_line <= e["end_line"]
+            for e in excerpts
+        ):
+            continue
+        matching_zone = next(
+            (s.trust_zone for s in symbols if s.file_path == item.file_path and s.start_line <= item.start_line <= s.end_line),
+            default_zone,
+        )
+        cat = FindingCategory(item.category)
+        results.append(
+            Finding(
+                id=f"SEM-{uuid.uuid4().hex[:8]}",
+                rule_id=f"semantic.{cat.value.lower()}",
+                hypothesis=True,
+                evidence_source=EvidenceSource.STATIC_AST,
+                category=cat,
+                severity=Severity(item.severity),
+                file_path=item.file_path,
+                start_line=item.start_line,
+                end_line=max(item.start_line, item.end_line),
+                title=item.title,
+                explanation=item.explanation,
+                suggested_fix=item.suggested_fix,
+                trust_zone=matching_zone,
+                proof_status=ProofStatus.UNTESTED,
+            )
+        )
+    return results
+
+
 def _discover_bundle(
     bundle_files: list[str],
     state: PRReviewState,
@@ -73,12 +130,12 @@ def _discover_bundle(
     hunks = [h for h in state.get("hunks", []) if h.file_path in bundle_set]
     head_files = state.get("head_files", {})
 
-    anchors: list[tuple[str, int, int]] = []
-    for sym in symbols:
-        anchors.append((sym.file_path, sym.start_line, sym.end_line))
+    anchors: list[tuple[str, int, int]] = [(sym.file_path, sym.start_line, sym.end_line) for sym in symbols]
     if not anchors:
-        for hunk in hunks:
-            anchors.append((hunk.file_path, max(1, hunk.new_start), max(1, hunk.new_start + max(0, hunk.new_lines - 1))))
+        anchors = [
+            (hunk.file_path, max(1, hunk.new_start), max(1, hunk.new_start + max(0, hunk.new_lines - 1)))
+            for hunk in hunks
+        ]
     if not anchors:
         return []
 
@@ -110,17 +167,6 @@ def _discover_bundle(
         select_rule_templates(bundle_files, bundle_zones, conventions),
     )
 
-    def _validate(batch: DiscoveryBatch) -> None:
-        for item in batch.findings:
-            if item.end_line < item.start_line:
-                raise ValueError("Invalid discovery line range")
-            for citation in item.evidence:
-                if not any(
-                    e["file_path"] == citation.file_path and e["start_line"] <= citation.line <= e["end_line"]
-                    for e in excerpts
-                ):
-                    raise ValueError("Discovery cited unavailable source")
-
     try:
         batch = get_llm_client(tier=tier, stage="discovery", config=config).complete_json(
             [
@@ -129,47 +175,13 @@ def _discover_bundle(
             ],
             DiscoveryBatch,
             max_chars=24000,
-            validator=_validate,
+            validator=lambda candidate_batch: _validate_discovery_batch(candidate_batch, excerpts),
             cache_scope=excerpt_hashes,
         )
     except (ValueError, RuntimeError, KeyError, TypeError, IndexError):
         return []
 
-    results: list[Finding] = []
-    for item in batch.findings:
-        if item.confidence == "low":
-            continue
-        if item.file_path not in bundle_set:
-            continue
-        if not any(
-            e["file_path"] == item.file_path and e["start_line"] <= item.start_line <= e["end_line"]
-            for e in excerpts
-        ):
-            continue
-        matching_zone = next(
-            (s.trust_zone for s in symbols if s.file_path == item.file_path and s.start_line <= item.start_line <= s.end_line),
-            next(iter(bundle_zones), TrustZone.INTERNAL_CORE),
-        )
-        cat = FindingCategory(item.category)
-        results.append(
-            Finding(
-                id=f"SEM-{uuid.uuid4().hex[:8]}",
-                rule_id=f"semantic.{cat.value.lower()}",
-                hypothesis=True,
-                evidence_source=EvidenceSource.STATIC_AST,
-                category=cat,
-                severity=Severity(item.severity),
-                file_path=item.file_path,
-                start_line=item.start_line,
-                end_line=max(item.start_line, item.end_line),
-                title=item.title,
-                explanation=item.explanation,
-                suggested_fix=item.suggested_fix,
-                trust_zone=matching_zone,
-                proof_status=ProofStatus.UNTESTED,
-            )
-        )
-    return results
+    return _map_discovered_findings(batch, bundle_set, symbols, bundle_zones, excerpts)
 
 
 def semantic_discovery_node(state: PRReviewState) -> Dict[str, Any]:

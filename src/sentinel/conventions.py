@@ -40,6 +40,27 @@ def _safe_read_root_text(root: Path, relative: str, max_bytes: int = 32768) -> O
     return data.decode("utf-8", errors="replace")
 
 
+def _parse_path_rules(raw: Optional[str]) -> tuple[PathInstruction, ...]:
+    """Parse bounded path-scoped guidance from untrusted JSON text, ignoring malformed entries."""
+    if not raw:
+        return ()
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return ()
+    if not isinstance(parsed, list):
+        return ()
+    path_rules: list[PathInstruction] = []
+    for entry in parsed[:20]:
+        if not isinstance(entry, dict):
+            continue
+        pattern = str(entry.get("glob", "")).strip()
+        guidance = str(entry.get("guidance", "")).strip()
+        if pattern and guidance:
+            path_rules.append(PathInstruction(pattern=pattern[:120], guidance=guidance[:300]))
+    return tuple(path_rules)
+
+
 def load_repo_conventions(
     head_files: dict[str, str],
     root: Optional[Path] = None,
@@ -67,22 +88,7 @@ def load_repo_conventions(
     rules_raw = head_files.get(_PATH_RULES_FILE)
     if rules_raw is None and root is not None:
         rules_raw = _safe_read_root_text(root, _PATH_RULES_FILE)
-    path_rules: list[PathInstruction] = []
-    if rules_raw:
-        try:
-            parsed = json.loads(rules_raw)
-        except ValueError:
-            parsed = None
-        if isinstance(parsed, list):
-            for entry in parsed[:20]:
-                if not isinstance(entry, dict):
-                    continue
-                pattern = str(entry.get("glob", "")).strip()
-                guidance = str(entry.get("guidance", "")).strip()
-                if pattern and guidance:
-                    path_rules.append(PathInstruction(pattern=pattern[:120], guidance=guidance[:300]))
-
-    return RepoConventions(instructions_text="\n\n".join(snippets), path_rules=tuple(path_rules))
+    return RepoConventions(instructions_text="\n\n".join(snippets), path_rules=_parse_path_rules(rules_raw))
 
 
 def select_rule_templates(
