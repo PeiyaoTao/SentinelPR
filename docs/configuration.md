@@ -81,7 +81,7 @@ cfg = default_config.with_overrides(
     # Static specialist policy
     quality_max_function_lines=80,
     quality_max_nesting=4,
-    quality_max_complexity=10,
+    quality_max_complexity=15,
     quality_duplicate_min_statements=6,
     quality_max_findings=200,
     quality_include_tests=False,

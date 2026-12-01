@@ -92,7 +92,7 @@ class SentinelConfig(BaseModel):
     quality_include_tests: bool = False
     quality_max_function_lines: int = Field(default=80, ge=1)
     quality_max_nesting: int = Field(default=4, ge=1)
-    quality_max_complexity: int = Field(default=10, ge=1)
+    quality_max_complexity: int = Field(default=15, ge=1)
     quality_duplicate_min_statements: int = Field(default=6, ge=2)
     quality_max_findings: int = Field(default=200, ge=1)
     quality_forbidden_dependencies: dict[str, list[str]] = Field(default_factory=dict)
