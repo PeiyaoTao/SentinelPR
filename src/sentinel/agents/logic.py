@@ -6,6 +6,7 @@ import ast
 from typing import Any, Dict, List
 import uuid
 
+from sentinel.languages import evaluate_declarative_rules_for_symbols
 from sentinel.quality.index import scoped_nodes
 from sentinel.state import (
     ASTSymbolScope,
@@ -36,6 +37,9 @@ def analyze_symbol_logic(symbol: ASTSymbolScope) -> List[Finding]:
     Can be augmented by LLM prompts for deep reasoning.
     """
     findings: List[Finding] = []
+    if symbol.language != "python":
+        return evaluate_declarative_rules_for_symbols([symbol], category=FindingCategory.LOGIC)
+
     code = symbol.code_snippet
 
     try:
@@ -122,10 +126,24 @@ def logic_agent_node(state: PRReviewState) -> Dict[str, Any]:
     Returns candidate findings for parallel accumulation.
     """
     symbols = state.get("symbols", [])
+    index = state.get("quality_index")
+    units = index.units if index is not None else None
     candidate_findings: List[Finding] = []
+    non_python: List[ASTSymbolScope] = []
 
     for symbol in symbols:
-        findings = analyze_symbol_logic(symbol)
-        candidate_findings.extend(findings)
+        if symbol.language == "python":
+            candidate_findings.extend(analyze_symbol_logic(symbol))
+        else:
+            non_python.append(symbol)
+
+    if non_python:
+        candidate_findings.extend(
+            evaluate_declarative_rules_for_symbols(
+                non_python,
+                category=FindingCategory.LOGIC,
+                units=units,
+            )
+        )
 
     return {"candidate_findings": candidate_findings}

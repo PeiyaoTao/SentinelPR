@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from sentinel.config import SentinelConfig
 from sentinel.conventions import RepoConventions, build_prefix_cached_system, select_rule_templates
+from sentinel.languages import is_supported_source_file
 from sentinel.llm import get_llm_client
 from sentinel.quality.index import RepositoryIndex
 from sentinel.runtime import get_active_config
@@ -200,15 +201,15 @@ def semantic_discovery_node(state: PRReviewState) -> Dict[str, Any]:
     if index is None:
         index = RepositoryIndex(head_files)
 
-    changed_py_files = [p for p in state.get("changed_files", []) if p.endswith(".py")]
-    if not changed_py_files:
-        changed_py_files = list(dict.fromkeys(s.file_path for s in symbols if s.file_path.endswith(".py")))
+    changed_source_files = [p for p in state.get("changed_files", []) if is_supported_source_file(p)]
+    if not changed_source_files:
+        changed_source_files = list(dict.fromkeys(s.file_path for s in symbols if is_supported_source_file(s.file_path)))
 
     delta_files = state.get("delta_files") or []
     if delta_files:
-        changed_py_files = index.expand_delta_scope(delta_files, changed_py_files)
+        changed_source_files = index.expand_delta_scope(delta_files, changed_source_files)
 
-    bundles = index.build_semantic_bundles(changed_py_files, max_bundle_files=4)
+    bundles = index.build_semantic_bundles(changed_source_files, max_bundle_files=4)
     bundle_cap = (
         min(config.llm_discovery_max_bundles * 2, 16)
         if profile == "deep" and config.llm_discovery_max_bundles > 0

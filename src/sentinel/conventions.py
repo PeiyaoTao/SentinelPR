@@ -5,7 +5,30 @@ import json
 from pathlib import Path
 from typing import Iterable, Optional
 
+from sentinel.languages import get_language_for_path
+from sentinel.snapshot import is_test_file
 from sentinel.state import TrustZone
+
+_LANGUAGE_CHECKLISTS = {
+    "typescript": (
+        "TypeScript/JS checks: verify strict equality (===), escaped DOM/JSX rendering, parameterized SQL, and non-empty catch handlers."
+    ),
+    "tsx": (
+        "TypeScript/JS checks: verify strict equality (===), escaped DOM/JSX rendering, parameterized SQL, and non-empty catch handlers."
+    ),
+    "javascript": (
+        "TypeScript/JS checks: verify strict equality (===), escaped DOM/JSX rendering, parameterized SQL, and non-empty catch handlers."
+    ),
+    "go": (
+        "Go checks: check returned errors (never discard silently), avoid defer/goroutine loop captures, and parameterize SQL and exec.Command calls."
+    ),
+    "java": (
+        "Java checks: parameterize PreparedStatement SQL, avoid Runtime.exec/unsafe readObject deserialization, and never swallow exceptions in empty catch blocks."
+    ),
+    "rust": (
+        "Rust checks: audit unsafe block invariants, avoid .unwrap()/.expect() on PERIMETER paths, and parameterize Command/SQL inputs."
+    ),
+}
 
 _INSTRUCTION_CANDIDATES = ("AGENTS.md", "CLAUDE.md", ".sentinel/instructions.md")
 _PATH_RULES_FILE = ".sentinel/path_rules.json"
@@ -114,10 +137,17 @@ def select_rule_templates(
             "INTERNAL_CORE checks: honor typed invariants, avoid silent exception swallowing, check boundary conditions and shared state mutation."
         )
 
-    if any(p.startswith("tests/") or p.split("/")[-1].startswith("test_") for p in paths):
+    if any(is_test_file(p) for p in paths):
         sections.append(
             "Test paths: ignore deterministic test fixtures unless non-placeholder secrets appear or assertions silently pass."
         )
+
+    lang_notes = dict.fromkeys(
+        _LANGUAGE_CHECKLISTS[lang]
+        for p in paths
+        if (lang := get_language_for_path(p)) in _LANGUAGE_CHECKLISTS
+    )
+    sections.extend(lang_notes)
 
     if conventions is not None and conventions.path_rules:
         matched: list[str] = []

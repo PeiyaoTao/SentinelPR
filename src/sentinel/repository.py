@@ -5,8 +5,9 @@ import io
 from pathlib import Path
 import tokenize
 
-from sentinel.agents.triage import classify_trust_zone, is_ignored_file
+from sentinel.agents.triage import is_ignored_file
 from sentinel.config import SentinelConfig
+from sentinel.languages import ParsedUnit, get_adapter_for_path
 from sentinel.quality.index import RepositoryIndex
 from sentinel.snapshot import EXCLUDED_DIRECTORIES, is_link, is_test_file, list_working_tree_files
 from sentinel.state import ASTSymbolScope, PRReviewState, RepositoryInventory
@@ -23,12 +24,13 @@ __all__ = [
 ]
 
 OTHER_SOURCE_SUFFIXES = {
-    ".js", ".jsx", ".ts", ".tsx", ".go", ".rs", ".java", ".rb", ".php",
-    ".c", ".h", ".cpp", ".cs", ".swift", ".kt", ".sh", ".sql", ".vue",
+    ".swift", ".kt", ".kts", ".sh", ".sql", ".vue", ".zig", ".scala", ".dart",
 }
 CONTEXT_NAMES = {
     "pyproject.toml", "setup.cfg", "setup.py", "package.json", "Dockerfile",
     "Makefile", "tox.ini", "pytest.ini", ".gitlab-ci.yml", "Jenkinsfile",
+    "go.mod", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts",
+    "tsconfig.json", "composer.json", "Gemfile",
 }
 
 
@@ -63,13 +65,14 @@ def collect_repository(path: str | Path, config: SentinelConfig) -> tuple[Reposi
         if is_ignored_file(name, config.ignored_file_patterns):
             inventory.excluded_files[name] = "configured noise filter"
             continue
-        source = relative.suffix == ".py"
+        adapter = get_adapter_for_path(name)
+        source = adapter is not None
         context = is_context_file(name)
         if not source and not context:
             if relative.suffix.lower() in OTHER_SOURCE_SUFFIXES:
                 inventory.uninspected_files[name] = "language has no repository analyzer"
             else:
-                inventory.excluded_files[name] = "outside Python source and project context scope"
+                inventory.excluded_files[name] = "outside supported source and project context scope"
             continue
         target = root / relative
         try:
@@ -94,10 +97,18 @@ def collect_repository(path: str | Path, config: SentinelConfig) -> tuple[Reposi
             if total_bytes + len(raw) > config.repository_max_total_bytes:
                 inventory.uninspected_files[name] = "repository byte budget exceeded"
                 continue
-            if source:
-                encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
-                content = raw.decode(encoding)
-                ast.parse(content, filename=name)
+            if source and adapter is not None:
+                if adapter.profile.name == "python":
+                    encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
+                    content = raw.decode(encoding)
+                    ast.parse(content, filename=name)
+                else:
+                    if b"\0" in raw:
+                        raise ValueError("Binary file")
+                    content = raw.decode("utf-8-sig")
+                    unit = adapter.parse(name, content)
+                    if unit.has_syntax_error:
+                        raise SyntaxError(unit.error_message or f"Invalid {adapter.profile.name} syntax")
             else:
                 content = raw.decode("utf-8-sig")
         except (OSError, UnicodeError, SyntaxError, ValueError, LookupError) as error:
@@ -112,42 +123,20 @@ def collect_repository(path: str | Path, config: SentinelConfig) -> tuple[Reposi
     return inventory, contents
 
 
-def repository_symbols(path: str, content: str, *, tree: ast.Module | None = None) -> list[ASTSymbolScope]:
-    """Non-overlapping top-level scopes preserve decorators and exact source offsets."""
-    parsed = tree if tree is not None else ast.parse(content, filename=path)
-    lines = content.splitlines()
-    imports = [
-        segment
-        for n in parsed.body
-        if isinstance(n, (ast.Import, ast.ImportFrom))
-        if (segment := ast.get_source_segment(content, n)) is not None
-    ]
-    scopes = []
-    for node in parsed.body:
-        decorators = getattr(node, "decorator_list", [])
-        start = min([node.lineno, *(d.lineno for d in decorators)])
-        end = node.end_lineno
-        assert end is not None, "Parsed statements have an end line"
-        snippet = "\n".join(lines[start - 1:end])
-        scopes.append(
-            ASTSymbolScope(
-                symbol_name=getattr(node, "name", "module_scope"),
-                symbol_type=(
-                    "class"
-                    if isinstance(node, ast.ClassDef)
-                    else "function"
-                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                    else "module"
-                ),
-                file_path=path,
-                start_line=start,
-                end_line=end,
-                code_snippet=snippet,
-                trust_zone=classify_trust_zone(path, snippet),
-                imports=imports,
-            )
-        )
-    return scopes
+def repository_symbols(
+    path: str,
+    content: str,
+    *,
+    tree: ast.Module | None = None,
+    unit: ParsedUnit | None = None,
+) -> list[ASTSymbolScope]:
+    """Non-overlapping top-level scopes preserve decorators/annotations and exact source offsets."""
+    adapter = get_adapter_for_path(path)
+    if adapter is not None:
+        if unit is None and tree is not None and adapter.profile.name == "python":
+            unit = ParsedUnit(file_path=path, language="python", source=content, tree=tree)
+        return adapter.repository_symbols(path, content, unit=unit)
+    return []
 
 
 def repository_triage_node(state: PRReviewState) -> dict:
@@ -159,6 +148,11 @@ def repository_triage_node(state: PRReviewState) -> dict:
         "symbols": [
             scope
             for name in inventory.analyzed_files
-            for scope in repository_symbols(name, head_files[name], tree=index.trees.get(name))
+            for scope in repository_symbols(
+                name,
+                head_files[name],
+                tree=index.trees.get(name),
+                unit=index.units.get(name),
+            )
         ],
     }

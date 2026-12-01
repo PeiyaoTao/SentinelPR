@@ -7,6 +7,7 @@ import ast
 from typing import Any, Dict, List
 import uuid
 
+from sentinel.languages import evaluate_declarative_rules_for_symbols
 from sentinel.state import (
     ASTSymbolScope,
     Finding,
@@ -30,6 +31,9 @@ def analyze_symbol_anti_bloat(symbol: ASTSymbolScope) -> List[Finding]:
         # At perimeter (controllers, API endpoints), defensive checks are mandatory.
         # Only flag truly egregious antipatterns like bare except pass at the perimeter.
         pass
+
+    if symbol.language != "python":
+        return evaluate_declarative_rules_for_symbols([symbol], category=FindingCategory.ANTI_BLOAT)
 
     try:
         tree = ast.parse(symbol.code_snippet)
@@ -142,10 +146,24 @@ def anti_bloat_agent_node(state: PRReviewState) -> Dict[str, Any]:
     Returns candidate findings for parallel accumulation.
     """
     symbols = state.get("symbols", [])
+    index = state.get("quality_index")
+    units = index.units if index is not None else None
     candidate_findings: List[Finding] = []
+    non_python: List[ASTSymbolScope] = []
 
     for symbol in symbols:
-        findings = analyze_symbol_anti_bloat(symbol)
-        candidate_findings.extend(findings)
+        if symbol.language == "python":
+            candidate_findings.extend(analyze_symbol_anti_bloat(symbol))
+        else:
+            non_python.append(symbol)
+
+    if non_python:
+        candidate_findings.extend(
+            evaluate_declarative_rules_for_symbols(
+                non_python,
+                category=FindingCategory.ANTI_BLOAT,
+                units=units,
+            )
+        )
 
     return {"candidate_findings": candidate_findings}

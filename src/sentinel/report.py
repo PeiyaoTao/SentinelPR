@@ -311,7 +311,7 @@ def _render_repository_markdown(report: ConsolidatedReport) -> str:
         f"**Project:** `{inventory.root}`", "",
         f"**Outcome:** `{report.review_outcome.value}`", "",
         "## Scope and coverage", "",
-        f"- Python files statically analyzed: **{len(inventory.analyzed_files)}**",
+        f"- Source files statically analyzed: **{len(inventory.analyzed_files)}**",
         f"- Project context files read: **{len(inventory.context_files)}**",
         f"- Excluded inventory entries: **{len(inventory.excluded_files)}**",
         f"- Relevant files not inspected: **{len(inventory.uninspected_files)}**",
@@ -320,7 +320,7 @@ def _render_repository_markdown(report: ConsolidatedReport) -> str:
         "",
     ]
     if not inventory.analyzed_files:
-        lines += ["**Incomplete code review:** No Python files were available for analysis.", ""]
+        lines += ["**Incomplete code review:** No supported source files were available for analysis.", ""]
     if assessment.llm_summary:
         lines += ["## Model assessment (static context only; excludes executable validation)", "", assessment.llm_summary, ""]
     lines += ["## Strengths", ""]

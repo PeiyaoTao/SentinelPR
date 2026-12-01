@@ -8,6 +8,13 @@ import re
 from typing import Any, Dict, List, Optional, Set
 
 from sentinel.conventions import load_repo_conventions
+from sentinel.languages import (
+    ParsedUnit,
+    classify_trust_zone_for_profile,
+    get_adapter_for_path,
+    get_profile_for_path,
+    is_supported_source_file,
+)
 from sentinel.llm_budget import resolve_review_profile
 from sentinel.quality.index import RepositoryIndex
 from sentinel.runtime import get_active_config
@@ -133,20 +140,7 @@ def classify_trust_zone(file_path: str, code_snippet: str) -> TrustZone:
     """
     Classifies symbol into PERIMETER, INTERNAL_CORE, or INTER_MODULE based on path and annotations.
     """
-    norm_path = file_path.replace("\\", "/").lower()
-
-    # Perimeter indicators
-    if any(p in norm_path for p in ["api/", "routes/", "controllers/", "views/", "endpoints/", "cli/"]):
-        return TrustZone.PERIMETER
-    if any(decorator in code_snippet for decorator in ["@app.route", "@router.", "@get(", "@post(", "@click.command"]):
-        return TrustZone.PERIMETER
-
-    # Inter-module indicators
-    if any(m in norm_path for m in ["clients/", "adapters/", "integrations/", "external/"]):
-        return TrustZone.INTER_MODULE
-
-    # Default to internal domain core
-    return TrustZone.INTERNAL_CORE
+    return classify_trust_zone_for_profile(file_path, code_snippet, get_profile_for_path(file_path))
 
 
 def slice_ast_symbols(
@@ -155,94 +149,23 @@ def slice_ast_symbols(
     changed_lines: Set[int],
     *,
     tree: Optional[ast.Module] = None,
+    unit: Optional[ParsedUnit] = None,
 ) -> List[ASTSymbolScope]:
     """
-    Parses the full head file into an AST (or reuses a pre-parsed tree), extracts enclosing symbols
-    that intersect with changed lines (preserving decorators), and attaches relevant file-level imports.
+    Parses the full head file into an AST/CST (or reuses a pre-parsed unit/tree), extracts enclosing symbols
+    that intersect with changed lines (preserving decorators/annotations), and attaches file-level imports.
     """
-    symbols: List[ASTSymbolScope] = []
     if not full_code.strip():
-        return symbols
+        return []
 
-    # Extract top-level imports first to provide context
-    imports: List[str] = []
-    if tree is None:
-        try:
-            tree = ast.parse(full_code)
-        except SyntaxError:
-            return [
-                ASTSymbolScope(
-                    symbol_name=file_path.split("/")[-1],
-                    symbol_type="file",
-                    file_path=file_path,
-                    start_line=1,
-                    end_line=len(full_code.splitlines()),
-                    code_snippet=full_code,
-                    trust_zone=classify_trust_zone(file_path, full_code),
-                    imports=[],
-                )
-            ]
+    adapter = get_adapter_for_path(file_path)
+    if adapter is None:
+        return []
 
-    lines = full_code.splitlines()
-
-    for import_node in tree.body:
-        if isinstance(import_node, (ast.Import, ast.ImportFrom)):
-            start = import_node.lineno - 1
-            end = import_node.end_lineno or import_node.lineno
-            imports.append("\n".join(lines[start:end]))
-
-    covered_lines: Set[int] = set()
-
-    # Traverse functions, async functions, and classes
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            # Preserve decorators: start_line should include the first decorator
-            if getattr(node, "decorator_list", None):
-                start_line = min(d.lineno for d in node.decorator_list)
-            else:
-                start_line = node.lineno
-
-            end_line = node.end_lineno if hasattr(node, "end_lineno") and node.end_lineno else node.lineno
-            node_range = set(range(start_line, end_line + 1))
-
-            if node_range.intersection(changed_lines):
-                covered_lines.update(node_range)
-                snippet = "\n".join(lines[start_line - 1 : end_line])
-                symbol_type = "class" if isinstance(node, ast.ClassDef) else "function"
-                trust_zone = classify_trust_zone(file_path, snippet)
-
-                symbols.append(
-                    ASTSymbolScope(
-                        symbol_name=node.name,
-                        symbol_type=symbol_type,
-                        file_path=file_path,
-                        start_line=start_line,
-                        end_line=end_line,
-                        code_snippet=snippet,
-                        trust_zone=trust_zone,
-                        imports=imports,
-                    )
-                )
-
-    # Capture changed lines outside any function/class (e.g., top-level secrets, globals, statements)
-    uncovered_changed_lines = changed_lines - covered_lines
-    if uncovered_changed_lines:
-        start_line = max(1, min(uncovered_changed_lines) - 2)
-        end_line = min(len(lines), max(uncovered_changed_lines) + 3)
-        symbols.append(
-            ASTSymbolScope(
-                symbol_name="module_scope",
-                symbol_type="module",
-                file_path=file_path,
-                start_line=start_line,
-                end_line=end_line,
-                code_snippet="\n".join(lines[start_line - 1 : end_line]),
-                trust_zone=classify_trust_zone(file_path, full_code),
-                imports=imports,
-            )
-        )
-
-    return symbols
+    resolved_unit = unit
+    if resolved_unit is None and tree is not None and adapter.profile.name == "python":
+        resolved_unit = ParsedUnit(file_path=file_path, language="python", source=full_code, tree=tree)
+    return adapter.slice_symbols(file_path, full_code, changed_lines, unit=resolved_unit)
 
 
 def triage_agent_node(state: PRReviewState) -> Dict[str, Any]:
@@ -266,7 +189,7 @@ def triage_agent_node(state: PRReviewState) -> Dict[str, Any]:
     all_symbols: List[ASTSymbolScope] = []
 
     for file_path, changed_lines in changed_lines_map.items():
-        if not file_path.endswith(".py"):
+        if not is_supported_source_file(file_path):
             continue
         content = head_files.get(file_path, "")
         if content:
@@ -275,11 +198,12 @@ def triage_agent_node(state: PRReviewState) -> Dict[str, Any]:
                 content,
                 changed_lines,
                 tree=index.trees.get(file_path),
+                unit=index.units.get(file_path),
             )[: config.max_symbols_per_file]
             all_symbols.extend(file_symbols)
 
     changed_files = list(changed_lines_map.keys())
-    changed_py_files = sum(1 for p in changed_files if p.endswith(".py"))
+    changed_source_files = sum(1 for p in changed_files if is_supported_source_file(p))
     total_churn_lines = sum(
         1
         for hunk in filtered_hunks
@@ -290,7 +214,7 @@ def triage_agent_node(state: PRReviewState) -> Dict[str, Any]:
     review_profile = resolve_review_profile(
         config,
         total_churn_lines=total_churn_lines,
-        changed_py_files=changed_py_files,
+        changed_py_files=changed_source_files,
         has_perimeter=has_perimeter,
     )
     repo_conventions = state.get("repo_conventions") or load_repo_conventions(head_files)

@@ -16,6 +16,7 @@ from sentinel.agents.security import security_agent_node
 from sentinel.agents.test_synthesizer import test_synthesis_node
 from sentinel.agents.triage import triage_agent_node
 from sentinel.config import SentinelConfig
+from sentinel.languages import is_supported_source_file
 from sentinel.llm import LLMTransport
 from sentinel.llm_budget import bounded_review, set_review_snapshot
 from sentinel.quality.contextual import contextual_quality_node
@@ -36,6 +37,15 @@ _SECURITY_SENSITIVE_TOKENS = (
     "pickle",
     "yaml.load",
     "os.system",
+    "child_process",
+    "innerhtml",
+    "dangerouslysetinnerhtml",
+    "exec.command",
+    "runtime.getruntime",
+    "processbuilder",
+    "unsafe",
+    "new function",
+    "query(",
 )
 
 
@@ -207,7 +217,7 @@ def review_pr(
                 "review_outcome": None,
                 "consolidated_report": None,
             }
-            set_review_snapshot({p: source for p, source in head_files.items() if p.endswith(".py")})
+            set_review_snapshot({p: source for p, source in head_files.items() if is_supported_source_file(p)})
             return create_review_graph("pr").invoke(initial_state)
 
         result = _run()

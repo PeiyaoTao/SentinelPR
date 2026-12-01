@@ -9,10 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sentinel.agents.security import synthetic_secret_fixture
 from sentinel.config import SentinelConfig
 from sentinel.conventions import RepoConventions, build_prefix_cached_system, select_rule_templates
+from sentinel.languages import get_language_for_path, is_supported_source_file
 from sentinel.llm import get_llm_client
 from sentinel.llm_budget import adaptive_stage_limits, profile_evidence_rounds
 from sentinel.quality.index import RepositoryIndex
 from sentinel.runtime import get_active_config, get_active_mcp_provider
+from sentinel.snapshot import is_test_file
 from sentinel.state import (
     CriticAudit,
     CriticCitation,
@@ -49,7 +51,7 @@ def evaluate_candidate_finding(finding: Finding) -> Finding:
         finding.critic_decision = CriticDecision.DOWNGRADE
         finding.critic_reasoning = "Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive."
     elif (
-        "test" in finding.file_path.lower()
+        (is_test_file(finding.file_path) or "test" in finding.file_path.lower())
         and finding.category == FindingCategory.SECURITY
         and finding.rule_id not in {"security.secret-pattern", "security.aws-key"}
     ):
@@ -262,6 +264,8 @@ def consult_llm_critic_batch(
 def _valid_concurrency_source(finding: Finding, state: PRReviewState, index: Optional[RepositoryIndex] = None) -> bool:
     from sentinel.agents.logic import global_mutations
 
+    if get_language_for_path(finding.file_path) != "python":
+        return False
     if index is not None and finding.file_path in index.trees:
         tree = index.trees[finding.file_path]
     else:
@@ -522,8 +526,8 @@ def critic_agent_node(state: PRReviewState) -> Dict[str, Any]:
         key=lambda f: (priority[f.severity], f.category != FindingCategory.SECURITY),
     )
 
-    changed_py_files = len([p for p in state.get("changed_files", []) if p.endswith(".py")])
-    max_findings, _ = adaptive_stage_limits(config, changed_py_files)
+    changed_source_files = len([p for p in state.get("changed_files", []) if is_supported_source_file(p)])
+    max_findings, _ = adaptive_stage_limits(config, changed_source_files)
 
     # Phase A: deterministic structural gate and priority budget selection
     surviving: list[tuple[Finding, CriticAudit, bool]] = []
