@@ -1,35 +1,29 @@
 """
-Sandbox Harness: Container-isolated test runner with strict outcome classification.
+Sandbox Harness: Hardened container-isolated test runner with strict outcome classification.
 Untrusted PR code is never executed directly on the host machine.
 """
 
-import os
 import re
-import shutil
-import subprocess
-import tempfile
 from typing import Optional, Tuple
 
-from sentinel.config import default_config
+from sentinel.container import ContainerRunner, DockerContainerRunner, is_docker_available as _container_docker_available
+from sentinel.runtime import get_active_config
 from sentinel.state import ProofStatus
+
+SANDBOX_BOOTSTRAP = """import os, subprocess, sys, tarfile
+os.mkdir('/tmp/project')
+with tarfile.open(fileobj=sys.stdin.buffer, mode='r|') as archive:
+    archive.extractall('/tmp/project', filter='data')
+os.chdir('/tmp/project')
+os.environ.update(HOME='/tmp', PYTHONDONTWRITEBYTECODE='1', SENTINEL_LLM_PROVIDER='heuristics')
+code = subprocess.call(['python', '-m', 'pytest', 'test_repro.py', '-v', '--tb=short'])
+sys.exit(code)
+"""
 
 
 def is_docker_available() -> bool:
     """Checks whether the Docker daemon is available and accessible."""
-    docker_bin = shutil.which("docker")
-    if not docker_bin:
-        return False
-    try:
-        res = subprocess.run(
-            [docker_bin, "info"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=2,
-            check=False,
-        )
-        return res.returncode == 0
-    except (subprocess.SubprocessError, OSError):
-        return False
+    return _container_docker_available()
 
 
 def classify_pytest_output(returncode: int, output: str) -> ProofStatus:
@@ -40,7 +34,6 @@ def classify_pytest_output(returncode: int, output: str) -> ProofStatus:
     if returncode == 0:
         return ProofStatus.NOT_REPRODUCED
 
-    # Check for collection, syntax, import, or fixture errors
     setup_error_patterns = [
         r"SyntaxError:",
         r"ImportError:",
@@ -61,7 +54,6 @@ def classify_pytest_output(returncode: int, output: str) -> ProofStatus:
     if returncode in [2, 3, 4, 5]:
         return ProofStatus.EXECUTION_FAILED
 
-    # Successful dynamic reproduction requires a clean test run with explicit assertion failure in the test body
     if returncode == 1:
         has_failed_test = bool(re.search(r"FAILED\s+test_repro\.py::", output))
         has_assertion = "AssertionError" in output or "assert " in output
@@ -73,63 +65,49 @@ def classify_pytest_output(returncode: int, output: str) -> ProofStatus:
 
 def execute_test_script(
     script_code: str,
-    timeout: int = default_config.sandbox_timeout_seconds,
-    docker_image: str = "python:3.11-slim",
+    timeout: Optional[int] = None,
+    docker_image: Optional[str] = None,
+    runner: Optional[ContainerRunner] = None,
 ) -> Tuple[ProofStatus, str]:
     """
     Executes a synthesized reproduction test script strictly inside an isolated container sandbox.
-    If container isolation is unavailable, refuses execution on host and returns SANDBOX_UNAVAILABLE.
+    Uses tar-over-stdin with no host mounts. Refuses execution on host when Docker is unavailable.
     """
     if not script_code.strip():
         return ProofStatus.UNTESTED, "Empty test script provided."
 
-    # Host execution safety check: untrusted PR code must never run on host
-    if not is_docker_available():
+    config = get_active_config()
+    resolved_timeout = timeout if timeout is not None else config.sandbox_timeout_seconds
+    resolved_image = docker_image or config.sandbox_image
+
+    if runner is None:
+        if not is_docker_available():
+            return (
+                ProofStatus.SANDBOX_UNAVAILABLE,
+                "Container isolation (Docker) is unavailable or daemon is offline. "
+                "Host execution of untrusted code is blocked for security.",
+            )
+        active_runner: ContainerRunner = DockerContainerRunner()
+    else:
+        active_runner = runner
+
+    res = active_runner.run(
+        image=resolved_image,
+        files={"test_repro.py": script_code.encode("utf-8")},
+        command=["-I", "-c", SANDBOX_BOOTSTRAP],
+        timeout=resolved_timeout,
+        entrypoint="python",
+        memory="512m",
+        cpus="1.0",
+        max_output_bytes=256_000,
+    )
+    if res.unavailable:
         return (
             ProofStatus.SANDBOX_UNAVAILABLE,
             "Container isolation (Docker) is unavailable or daemon is offline. "
             "Host execution of untrusted code is blocked for security.",
         )
-
-    with tempfile.TemporaryDirectory() as temp_dir:
-        test_file_path = os.path.join(temp_dir, "test_repro.py")
-        with open(test_file_path, "w", encoding="utf-8") as f:
-            f.write(script_code)
-
-        docker_bin = shutil.which("docker") or "docker"
-        docker_args = [
-            docker_bin,
-            "run",
-            "--rm",
-            "--network=none",
-            "--memory=512m",
-            "--cpus=1.0",
-            "--user=nobody",
-            "-v",
-            f"{temp_dir}:/sandbox:ro",
-            "-w",
-            "/sandbox",
-            docker_image,
-            "pytest",
-            "test_repro.py",
-            "-v",
-            "--tb=short",
-        ]
-
-        try:
-            result = subprocess.run(
-                docker_args,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
-            output = f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
-            proof_status = classify_pytest_output(result.returncode, output)
-            return proof_status, output
-
-        except subprocess.TimeoutExpired:
-            return ProofStatus.TIMEOUT, f"Execution timed out after {timeout} seconds."
-        except (subprocess.SubprocessError, OSError) as e:
-            return ProofStatus.EXECUTION_FAILED, f"Sandbox error executing test in container: {str(e)}"
-
+    if res.timed_out:
+        return ProofStatus.TIMEOUT, f"Execution timed out after {resolved_timeout} seconds."
+    output = res.stdout.decode("utf-8", errors="replace")
+    return classify_pytest_output(res.returncode, output), output

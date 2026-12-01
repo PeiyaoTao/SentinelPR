@@ -22,7 +22,7 @@ python -m sentinel.cli --diff-file change.patch --provider heuristics --sarif ch
 python -m sentinel.cli --help
 ```
 
-Create output parent directories first. The CLI exports Markdown and SARIF; the Python API also exposes a structured report. GitHub PR runs save JSON automatically.
+Create output parent directories first. The CLI exports Markdown (`--markdown`), SARIF (`--sarif`), JSON (`--json`), standalone offline HTML (`--html`), and structured JSONL node execution traces (`--trace PATH`); the Python API also exposes `consolidated_report` and `trace`. GitHub PR runs save JSON automatically.
 
 ## Repository scope
 
@@ -57,13 +57,13 @@ print(report.model_dump_json(indent=2))
 # result = review_pr(diff=diff_text, head_files=head_files, base_files=base_files)
 ```
 
-`review_repository(path, baseline_path=None)` and `review_pr(diff, head_files, base_files=None, uninspected_files=None)` return graph state. `consolidated_report` contains exports; `verified_findings` contains retained code findings. Retained findings can still be advisory hypotheses, so inspect their proof status and severity.
+`review_repository(path, baseline_path=None, *, config=None, transport=None, mcp_provider=None)` and `review_pr(diff, head_files, base_files=None, uninspected_files=None, *, config=None, transport=None, mcp_provider=None)` return graph state including `trace`. `consolidated_report` contains exports; `verified_findings` contains retained code findings. Retained findings can still be advisory hypotheses, so inspect their proof status and severity.
 
 These API calls do not run the six project validation checks. To attach them explicitly:
 
 ```python
-from sentinel.checks.report import attach_validation
 from sentinel.checks.runner import run_checks
+from sentinel.report import attach_validation
 
 attach_validation(report, run_checks(".", ["secrets"]))
 ```

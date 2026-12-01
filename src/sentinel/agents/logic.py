@@ -6,6 +6,7 @@ import ast
 from typing import Any, Dict, List
 import uuid
 
+from sentinel.quality.index import scoped_nodes
 from sentinel.state import (
     ASTSymbolScope,
     Finding,
@@ -16,20 +17,12 @@ from sentinel.state import (
 )
 
 
-def _scope_nodes(node: ast.AST):
-    """Walk a lexical body without mixing declarations from nested scopes."""
-    yield node
-    for child in ast.iter_child_nodes(node):
-        if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
-            yield from _scope_nodes(child)
-
-
 def global_mutations(tree: ast.AST) -> list[tuple[ast.AugAssign, str]]:
     mutations = []
     for scope in ast.walk(tree):
         if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        nodes = list(_scope_nodes(scope))
+        nodes = list(scoped_nodes(scope))
         names = {name for node in nodes if isinstance(node, ast.Global) for name in node.names}
         for node in nodes:
             if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name) and node.target.id in names:

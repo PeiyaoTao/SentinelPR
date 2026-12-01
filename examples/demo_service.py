@@ -11,4 +11,3 @@ def calculate_user_discount(
     active_promos = list(promo_codes) if promo_codes is not None else []
     active_promos.append("WELCOME10")
     return {"user": user_id, "promos": active_promos}
-

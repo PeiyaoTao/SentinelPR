@@ -2,7 +2,7 @@
 
 [Back to README](../README.md) · [Configuration](configuration.md) · [Reports](reports.md)
 
-[graph.py](../src/sentinel/graph.py) defines both LangGraph workflows. Source detection and metrics are deterministic; optional model stages evaluate supplied evidence and provide advisory judgments.
+[graph.py](../src/sentinel/graph.py) defines the unified parameterized LangGraph workflow (`create_review_graph("pr" | "repository")`) with deterministic conditional routing after triage. Source detection and metrics are deterministic; optional model stages evaluate supplied evidence and provide advisory judgments within a frozen `SentinelConfig` and per-review `ReviewRuntime`.
 
 ## PR flow
 
@@ -26,7 +26,7 @@ flowchart TD
 
 Triage uses changed line ranges and available full head files to extract enclosing Python scopes. The shared critic records retained and discarded candidates. PR specialist observations must intersect changed locations; matching fingerprints in supplied base source are suppressed.
 
-Reproduction is currently template-based, principally for mutable-default candidates. Unsupported candidates remain untested. The default permits one setup/execution repair attempt. Reproduction uses the separate Docker [sandbox harness](../src/sentinel/harness/sandbox.py); missing infrastructure is not dynamic proof. It is not an LLM test-generation system.
+Reproduction uses deterministic templates first (principally for mutable-default candidates) and optional bounded LLM synthesis with sanitized-traceback repair up to `max_test_repair_attempts`. Reproduction executes through the unified hardened [container runner](../src/sentinel/container.py) (`--network=none`, tar-over-stdin, zero host mounts) via [sandbox.py](../src/sentinel/harness/sandbox.py); missing infrastructure is not dynamic proof.
 
 ## Repository flow
 

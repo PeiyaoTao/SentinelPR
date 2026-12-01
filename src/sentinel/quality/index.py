@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import PurePosixPath
+from typing import Any
 
 from sentinel.quality.models import SourceLocation
 
@@ -28,6 +29,20 @@ def local_definition_names(node):
             yield child.name
         elif not isinstance(child, ast.Lambda):
             yield from local_definition_names(child)
+
+
+def compute_cyclomatic_complexity(node: ast.AST, *, include_nested: bool = False) -> int:
+    """Calculate cyclomatic branch complexity for a lexical scope or subtree."""
+    complexity = 1
+    nodes = ast.walk(node) if include_nested else scoped_nodes(node)
+    for item in nodes:
+        if isinstance(item, (ast.If, ast.While, ast.For, ast.AsyncFor, ast.ExceptHandler, ast.IfExp)):
+            complexity += 1
+        elif isinstance(item, ast.comprehension):
+            complexity += 1 + len(item.ifs)
+        elif isinstance(item, ast.BoolOp):
+            complexity += len(item.values) - 1
+    return complexity
 
 
 @dataclass(frozen=True)
@@ -210,3 +225,129 @@ class RepositoryIndex:
         if not 1 <= start_line <= end_line <= len(lines):
             raise ValueError(f"Source range out of bounds: {path}:{start_line}-{end_line}")
         return "\n".join(lines[start_line - 1:end_line])
+
+    def pack_excerpts(
+        self,
+        anchors: list[tuple[str, int, int]],
+        budget_chars: int,
+        *,
+        window: int = 30,
+        envelope: dict | None = None,
+        excerpts_key: str = "excerpts",
+        extra_files: dict[str, str] | None = None,
+    ) -> tuple[list[dict], bool]:
+        """Pack primary source ranges plus callers, callees, related tests, and dependencies within budget."""
+        all_files = {**(extra_files or {}), **self.files}
+        primary = list(dict.fromkeys(anchors))
+        requests: list[tuple[str, int, int]] = []
+        for path, start, end in primary:
+            lines = all_files.get(path, "").splitlines()
+            if start == end and lines:
+                w_start = max(1, start - window)
+                w_end = min(len(lines), start + window)
+                requests.append((path, w_start, w_end))
+            else:
+                requests.append((path, start, end))
+        for path, start, _ in primary:
+            for symbol in self.functions():
+                if symbol.location.file_path != path or not symbol.location.start_line <= start <= symbol.location.end_line:
+                    continue
+                for related in self.get_callers(symbol.id) + self.get_callees(symbol.id):
+                    loc = related.location
+                    requests.append((loc.file_path, loc.start_line, loc.end_line))
+                for test_path in self.get_related_tests(symbol.id):
+                    test_lines = all_files.get(test_path, "").splitlines()
+                    if test_lines:
+                        requests.append((test_path, 1, min(len(test_lines), 100)))
+            for dep_path in self.get_module_dependencies(path):
+                dep_lines = all_files.get(dep_path, "").splitlines()
+                if dep_lines:
+                    requests.append((dep_path, 1, min(len(dep_lines), 60)))
+
+        excerpts: list[dict] = []
+        base = dict(envelope) if envelope is not None else {}
+        for path, start, end in dict.fromkeys(requests):
+            lines = all_files.get(path, "").splitlines()
+            if not 1 <= start <= end <= len(lines):
+                continue
+            cur_start, cur_end = start, end
+            anchor_line = next((a_start for a_path, a_start, _ in primary if a_path == path and cur_start <= a_start <= cur_end), cur_start)
+            excerpt = {
+                "file_path": path,
+                "start_line": cur_start,
+                "end_line": cur_end,
+                "source": "\n".join(lines[cur_start - 1:cur_end]),
+            }
+            candidate_payload = {**base, excerpts_key: [*excerpts, excerpt]} if envelope is not None else [*excerpts, excerpt]
+            while len(json.dumps(candidate_payload)) > budget_chars:
+                if cur_start < anchor_line:
+                    cur_start += 1
+                elif cur_end > anchor_line:
+                    cur_end -= 1
+                else:
+                    break
+                excerpt.update(
+                    start_line=cur_start,
+                    end_line=cur_end,
+                    source="\n".join(lines[cur_start - 1:cur_end]),
+                )
+                candidate_payload = {**base, excerpts_key: [*excerpts, excerpt]} if envelope is not None else [*excerpts, excerpt]
+            if len(json.dumps(candidate_payload)) <= budget_chars:
+                excerpts.append(excerpt)
+
+        complete = bool(primary) and all(
+            any(e["file_path"] == p and e["start_line"] <= s <= e_line <= e["end_line"] for e in excerpts)
+            for p, s, e_line in primary
+        )
+        return excerpts, complete
+
+    def fulfill_evidence_requests(
+        self,
+        requests: list[Any],
+        existing_excerpts: list[dict],
+        budget_chars: int,
+    ) -> list[dict]:
+        """Fulfill bounded whitelisted read-only evidence requests over indexed files."""
+        new_excerpts: list[dict] = []
+        current = list(existing_excerpts)
+        for req in requests:
+            action = getattr(req, "action", req.get("action") if isinstance(req, dict) else "")
+            target = getattr(req, "target", req.get("target") if isinstance(req, dict) else "")
+            matches = [
+                s for s in self.symbols.values()
+                if s.name == target or s.qualified_name == target or s.id == target or s.location.file_path == target
+            ]
+            candidate_ranges: list[tuple[str, int, int]] = []
+            if action == "fetch_symbol_def":
+                candidate_ranges.extend((s.location.file_path, s.location.start_line, s.location.end_line) for s in matches[:3])
+                if not matches and target in self.files:
+                    lines = self.files[target].splitlines()
+                    if lines:
+                        candidate_ranges.append((target, 1, min(len(lines), 80)))
+            elif action == "fetch_callers":
+                for sym in matches[:2]:
+                    candidate_ranges.extend(
+                        (caller.location.file_path, caller.location.start_line, caller.location.end_line)
+                        for caller in self.get_callers(sym.id)[:3]
+                    )
+            elif action == "fetch_related_test":
+                for sym in matches[:2]:
+                    for test_path in self.get_related_tests(sym.id)[:2]:
+                        lines = self.files.get(test_path, "").splitlines()
+                        if lines:
+                            candidate_ranges.append((test_path, 1, min(len(lines), 100)))
+            for path, start, end in dict.fromkeys(candidate_ranges):
+                if any(e["file_path"] == path and e["start_line"] <= start <= end <= e["end_line"] for e in current):
+                    continue
+                if path not in self.files:
+                    continue
+                excerpt = {
+                    "file_path": path,
+                    "start_line": start,
+                    "end_line": end,
+                    "source": self.get_source(path, start, end),
+                }
+                if len(json.dumps([*current, excerpt])) <= budget_chars:
+                    current.append(excerpt)
+                    new_excerpts.append(excerpt)
+        return new_excerpts

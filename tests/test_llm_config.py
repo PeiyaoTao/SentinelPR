@@ -1,6 +1,6 @@
 ﻿import os
 from unittest.mock import patch
-from sentinel.llm import resolve_llm_credentials
+from sentinel.config import resolve_llm_credentials
 
 
 def test_gemini_credential_isolation():

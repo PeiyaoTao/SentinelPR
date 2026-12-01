@@ -46,9 +46,9 @@ def test_csp_hashes_match_only_the_bundled_script_and_style():
 
 
 def test_html_and_json_cli_exports_preserve_original_report(tmp_path):
-    from sentinel.cli import _export_report
+    from sentinel.report import export_report
     report = ConsolidatedReport(summary_markdown="Unicode: 中文")
     html, data = tmp_path / "review.html", tmp_path / "review.json"
-    _export_report(report, None, None, str(html), str(data))
+    export_report(report, html_path=str(html), json_path=str(data))
     assert json.loads(data.read_text(encoding="utf-8"))["summary_markdown"] == report.summary_markdown
     assert "<!doctype html>" in html.read_text(encoding="utf-8")

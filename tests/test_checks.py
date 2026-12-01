@@ -6,8 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 from sentinel.checks.models import CheckResult, ValidationReport
-from sentinel.checks.report import attach_validation
-from sentinel.checks.runner import audit_dependencies, container_check, run_checks, scan_secrets, snapshot
+from sentinel.checks.runner import audit_dependencies, container_check, run_checks, scan_secrets
+from sentinel.container import ContainerResult, FakeContainerRunner
+from sentinel.report import attach_validation
 from sentinel.state import ConsolidatedReport, ReviewOutcome
 
 
@@ -56,7 +57,7 @@ def test_snapshot_budget_is_incomplete(tmp_path, monkeypatch):
 def test_no_host_fallback_when_docker_missing(tmp_path, monkeypatch):
     def unavailable(*args, **kwargs):
         raise FileNotFoundError("docker")
-    monkeypatch.setattr("sentinel.checks.runner.subprocess.run", unavailable)
+    monkeypatch.setattr("sentinel.container.subprocess.run", unavailable)
     result = container_check("tests", tmp_path, "prepared:local", 2)
     assert result.status == "incomplete"
 
@@ -74,7 +75,8 @@ def test_container_status_and_isolation(tmp_path, monkeypatch, check, code, stat
         assert "--entrypoint=python" in command
         kwargs["stdout"].write(b"sensitive tool output")
         return SimpleNamespace(returncode=code)
-    monkeypatch.setattr("sentinel.checks.runner.subprocess.run", execute)
+    monkeypatch.setattr("sentinel.container.subprocess.run", execute)
+    monkeypatch.setattr("sentinel.container.shutil.which", lambda _: "docker")
     result = container_check(check, tmp_path, "prepared:local", 5)
     assert result.status == status
     assert "sensitive" not in result.model_dump_json()
@@ -87,7 +89,8 @@ def test_timeout_removes_container(tmp_path, monkeypatch):
         if command[1] == "run":
             raise subprocess.TimeoutExpired(command, 1)
         return SimpleNamespace(returncode=0)
-    monkeypatch.setattr("sentinel.checks.runner.subprocess.run", execute)
+    monkeypatch.setattr("sentinel.container.subprocess.run", execute)
+    monkeypatch.setattr("sentinel.container.shutil.which", lambda _: "docker")
     assert container_check("tests", tmp_path, "prepared:local", 1).status == "incomplete"
     assert calls[1][:3] == ["docker", "rm", "-f"]
     assert calls[0][calls[0].index("--name") + 1] == calls[1][-1]
@@ -119,12 +122,9 @@ def test_bad_audit_json_is_error(tmp_path, monkeypatch):
     assert audit_dependencies(tmp_path, "requirements-audit.txt", 5).status == "error"
 
 
-def test_type_diagnostics_keep_locations_not_raw_messages(tmp_path, monkeypatch):
-    def execute(command, **kwargs):
-        kwargs["stdout"].write(b'src/app.py:12: error: secret literal [arg-type]\n')
-        return SimpleNamespace(returncode=1)
-    monkeypatch.setattr("sentinel.checks.runner.subprocess.run", execute)
-    result = container_check("types", tmp_path, "prepared:local", 5)
+def test_type_diagnostics_keep_locations_not_raw_messages(tmp_path):
+    runner = FakeContainerRunner(lambda **kw: ContainerResult(returncode=1, stdout=b"src/app.py:12: error: secret literal [arg-type]\n"))
+    result = container_check("types", tmp_path, "prepared:local", 5, runner=runner)
     assert result.issues[0].path == "src/app.py"
     assert result.issues[0].line == 12
     assert result.issues[0].rule == "arg-type"
@@ -143,12 +143,10 @@ def test_symlink_directory_is_incomplete(tmp_path):
     assert run_checks(target, ["secrets"]).results[0].status == "incomplete"
 
 
-def test_lint_diagnostics_keep_locations(tmp_path, monkeypatch):
-    def execute(command, **kwargs):
-        kwargs["stdout"].write(json.dumps([{"code": "F821", "filename": "/tmp/project/app.py", "location": {"row": 3}, "message": "secret literal"}]).encode())
-        return SimpleNamespace(returncode=1)
-    monkeypatch.setattr("sentinel.checks.runner.subprocess.run", execute)
-    result = container_check("lint", tmp_path, "prepared:local", 5)
+def test_lint_diagnostics_keep_locations(tmp_path):
+    payload = json.dumps([{"code": "F821", "filename": "/tmp/project/app.py", "location": {"row": 3}, "message": "secret literal"}]).encode()
+    runner = FakeContainerRunner(lambda **kw: ContainerResult(returncode=1, stdout=payload))
+    result = container_check("lint", tmp_path, "prepared:local", 5, runner=runner)
     assert result.status == "failed"
     assert result.issues[0].path == "app.py"
     assert result.issues[0].line == 3
@@ -156,11 +154,8 @@ def test_lint_diagnostics_keep_locations(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("name", ["lint", "types", "tests", "build"])
-def test_daemon_connection_error_is_not_a_target_failure(tmp_path, monkeypatch, name):
-    def execute(command, **kwargs):
-        kwargs["stdout"].write(b"failed to connect to the docker API at npipe: missing engine")
-        return SimpleNamespace(returncode=1)
-    monkeypatch.setattr("sentinel.checks.runner.subprocess.run", execute)
-    result = container_check(name, tmp_path, "prepared:local", 5)
+def test_daemon_connection_error_is_not_a_target_failure(tmp_path, name):
+    runner = FakeContainerRunner(lambda **kw: ContainerResult(returncode=1, stdout=b"failed to connect to the docker API at npipe: missing engine"))
+    result = container_check(name, tmp_path, "prepared:local", 5, runner=runner)
     assert result.status == "incomplete"
     assert "no target check ran" in result.summary

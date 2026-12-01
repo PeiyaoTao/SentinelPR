@@ -25,6 +25,45 @@ SECRET_PATTERNS = [
 ]
 
 
+def synthetic_secret_fixture(finding: Finding, head_files: Dict[str, str]) -> bool:
+    """Recognize known dummy assignments inside source literals, regardless of path."""
+    if finding.title != "Hardcoded Credential/Secret":
+        return False
+    try:
+        tree = ast.parse(head_files.get(finding.file_path, ""))
+    except SyntaxError:
+        return False
+    placeholders = {"abcdefghijklmnop1234", "exampleCredentialValue12345"}
+    fixtures = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+            continue
+        if not node.lineno <= finding.start_line <= (node.end_lineno or node.lineno):
+            continue
+        matches = list(SECRET_PATTERNS[0][0].finditer(node.value))
+        if not matches:
+            continue
+        if SECRET_PATTERNS[1][0].search(node.value):
+            return False
+        try:
+            ast.parse(node.value)
+        except (SyntaxError, ValueError):
+            return False
+        if not all(m.group().split("=", 1)[1].strip()[1:-1] in placeholders for m in matches):
+            return False
+        fixtures.append(node)
+    if not fixtures:
+        return False
+    return not any(
+        isinstance(n, (ast.Assign, ast.AnnAssign))
+        and n.lineno <= finding.start_line <= (n.end_lineno or n.lineno)
+        and isinstance(n.value, ast.Constant)
+        and isinstance(n.value.value, str)
+        and n.value not in fixtures
+        for n in ast.walk(tree)
+    )
+
+
 def analyze_symbol_security(symbol: ASTSymbolScope) -> List[Finding]:
     """
     Performs security taint and boundary threat analysis on a symbol scope.

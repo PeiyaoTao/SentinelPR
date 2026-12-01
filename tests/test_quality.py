@@ -4,7 +4,7 @@ import difflib
 import json
 import pytest
 
-from sentinel.config import SentinelConfig, default_config
+from sentinel.config import SentinelConfig
 from sentinel.graph import review_pr, review_repository
 from sentinel.quality.analyzers import SPECIALISTS
 from sentinel.quality.baseline import save_baseline
@@ -15,7 +15,6 @@ from sentinel.state import ReviewOutcome
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
-    monkeypatch.setattr(default_config, "provider", "heuristics")
     monkeypatch.setenv("SENTINEL_LLM_PROVIDER", "heuristics")
 
 
@@ -167,23 +166,23 @@ def test_fingerprints_survive_unrelated_line_insertions():
     assert analyze({"core.py": text})[1][0].fingerprint == analyze({"core.py": "# header\n" + text})[1][0].fingerprint
 
 
-def test_pr_existing_quality_issue_suppressed_and_new_one_reported(monkeypatch):
-    monkeypatch.setattr(default_config, "quality_max_function_lines", 2)
+def test_pr_existing_quality_issue_suppressed_and_new_one_reported():
+    cfg = SentinelConfig(quality_max_function_lines=2)
     base = "def f():\n    x = 1\n    return x\n"
     head = "def f():\n    x = 2\n    return x\n"
-    result = review_pr(patch(base, head), {"core.py": head}, {"core.py": base})
+    result = review_pr(patch(base, head), {"core.py": head}, {"core.py": base}, config=cfg)
     assert not result["quality_review"].findings
     short = "def f(): return 1\n"
-    result = review_pr(patch(short, head), {"core.py": head}, {"core.py": short})
+    result = review_pr(patch(short, head), {"core.py": head}, {"core.py": short}, config=cfg)
     assert any(f.rule_id == "readability.long-function" for f in result["quality_review"].findings)
     assert "Specialist code-quality review" in result["consolidated_report"].summary_markdown
     assert result["consolidated_report"].review_outcome == ReviewOutcome.CLEAN
 
 
-def test_pr_unrelated_unchanged_file_does_not_generate_quality_findings(monkeypatch):
-    monkeypatch.setattr(default_config, "quality_max_function_lines", 2)
+def test_pr_unrelated_unchanged_file_does_not_generate_quality_findings():
+    cfg = SentinelConfig(quality_max_function_lines=2)
     head = {"core.py": "value = 2\n", "unchanged.py": "def f():\n    x = 1\n    return x\n"}
-    result = review_pr(patch("value = 1\n", head["core.py"]), head)
+    result = review_pr(patch("value = 1\n", head["core.py"]), head, config=cfg)
     assert not result["quality_review"].findings
 
 
@@ -220,25 +219,23 @@ def test_baseline_new_existing_resolved_and_unassessed(tmp_path):
     assert added.baseline.new == 1
 
 
-def test_baseline_rejects_policy_mismatch_and_incomplete_replacement(tmp_path, monkeypatch):
+def test_baseline_rejects_policy_mismatch_and_incomplete_replacement(tmp_path):
     write(tmp_path, "core.py", "def f(): return 1\n")
     baseline = tmp_path / "baseline.json"
     save_baseline(review_repository(tmp_path)["consolidated_report"], baseline)
     original = baseline.read_text()
-    monkeypatch.setattr(default_config, "quality_max_complexity", 11)
     with pytest.raises(ValueError, match="different specialist policy"):
-        review_repository(tmp_path, baseline)
+        review_repository(tmp_path, baseline, config=SentinelConfig(quality_max_complexity=11))
     write(tmp_path, "bad.py", "def invalid(\n")
     with pytest.raises(ValueError, match="incomplete"):
         save_baseline(review_repository(tmp_path)["consolidated_report"], baseline)
     assert baseline.read_text() == original
 
 
-def test_capped_quality_review_is_incomplete(tmp_path, monkeypatch):
-    monkeypatch.setattr(default_config, "quality_max_findings", 1)
-    monkeypatch.setattr(default_config, "quality_max_function_lines", 2)
+def test_capped_quality_review_is_incomplete(tmp_path):
+    cfg = SentinelConfig(quality_max_findings=1, quality_max_function_lines=2)
     write(tmp_path, "core.py", "def f():\n    return 1\n    print('dead')\n")
-    report = review_repository(tmp_path)["consolidated_report"]
+    report = review_repository(tmp_path, config=cfg)["consolidated_report"]
     assert report.review_outcome == ReviewOutcome.INCOMPLETE_REVIEW
     assert not report.quality_review.complete
     assert "Finding budget reached" in report.summary_markdown
@@ -280,12 +277,11 @@ def test_cli_saves_and_compares_baseline(tmp_path, monkeypatch, capsys):
     assert "0 new, 1 existing" in capsys.readouterr().out
 
 
-def test_pr_budget_exhaustion_never_claims_clean(monkeypatch, capsys):
+def test_pr_budget_exhaustion_never_claims_clean(capsys):
     from sentinel.formatter import print_colored_report
-    monkeypatch.setattr(default_config, "quality_max_findings", 1)
-    monkeypatch.setattr(default_config, "quality_max_function_lines", 2)
+    cfg = SentinelConfig(quality_max_findings=1, quality_max_function_lines=2)
     head = "def f():\n    return 1\n    print('dead')\n"
-    result = review_pr(patch("", head), {"core.py": head})
+    result = review_pr(patch("", head), {"core.py": head}, config=cfg)
     report = result["consolidated_report"]
     assert report.review_outcome == ReviewOutcome.INCOMPLETE_REVIEW
     assert "**Status**: INCOMPLETE_REVIEW" in report.summary_markdown
@@ -303,7 +299,7 @@ def test_baseline_ignored_file_is_unassessed_not_resolved(tmp_path, monkeypatch)
     write(tmp_path, "safe.py", "value = 1\n")
     baseline = tmp_path / "baseline.json"
     save_baseline(review_repository(tmp_path)["consolidated_report"], baseline)
-    monkeypatch.setattr("sentinel.repository._list_files", lambda root: ["safe.py"])
+    monkeypatch.setattr("sentinel.repository.list_working_tree_files", lambda root, **kw: (["safe.py"], []))
     review = review_repository(tmp_path, baseline)["quality_review"]
     assert review.complete
     assert not review.baseline.resolved

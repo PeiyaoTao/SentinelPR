@@ -210,7 +210,7 @@ class ProjectAssessment(BaseModel):
 
 class ConsolidatedReport(BaseModel):
     """Final output payload ready for GitHub and SARIF consumption."""
-    summary_markdown: str
+    summary_markdown: str = ""
     review_outcome: ReviewOutcome = ReviewOutcome.CLEAN
     inline_comments: List[Dict[str, Any]] = Field(default_factory=list)
     out_of_hunk_notes: List[Dict[str, Any]] = Field(default_factory=list)
@@ -218,6 +218,13 @@ class ConsolidatedReport(BaseModel):
     total_findings_count: int = 0
     accepted_findings_count: int = 0
     rejected_findings_count: int = 0
+    verified_findings: List[Finding] = Field(default_factory=list)
+    mode: Literal["pr", "repository"] = "pr"
+    structured_render: bool = False
+    commit_context: Optional[str] = None
+    llm_incomplete: bool = False
+    engine_provider: Optional[str] = None
+    engine_models: Optional[str] = None
     risk_assessment: Optional[RiskAssessment] = None
     risk_indicators: List[RiskIndicator] = Field(default_factory=list)
     uninspected_files: List[str] = Field(default_factory=list)
@@ -260,3 +267,4 @@ class PRReviewState(TypedDict, total=False):
     quality_index: Any
     quality_review: QualityReview
     quality_baseline_path: Optional[str]
+    sandbox_runner: Any

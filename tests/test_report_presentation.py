@@ -3,21 +3,22 @@ import pytest
 from sentinel.agents.consolidator import consolidator_agent_node, generate_sarif
 from sentinel.agents.risk import evaluate_pr_risk
 from sentinel.checks.models import CHECK_NAMES, CheckResult, ValidationReport
-from sentinel.checks.report import attach_validation, refresh_executive_summary, validation_outcome
-from sentinel.config import SentinelConfig, default_config
+from sentinel.config import SentinelConfig
 from sentinel.quality.index import RepositoryIndex
 from sentinel.quality.models import QualityReview
 from sentinel.quality.pipeline import analyze_quality
 from sentinel.quality.render import group_observations, render_quality, append_quality_sarif
+from sentinel.report import attach_validation, refresh_executive_summary, render_pr_summary, validation_outcome
+from sentinel.runtime import review_runtime
 from sentinel.state import ConsolidatedReport, ReviewOutcome, RiskLevel
 
 
-def test_large_change_is_review_effort_not_critical_defect(monkeypatch):
-    monkeypatch.setattr(default_config, "provider", "heuristics")
+def test_large_change_is_review_effort_not_critical_defect():
     risk, indicators = evaluate_pr_risk(["tests/test_app.py"], [], 3400)
     assert risk.risk_level == RiskLevel.HIGH
     assert indicators == []
-    report = consolidator_agent_node({"risk_assessment": risk})["consolidated_report"]
+    with review_runtime(SentinelConfig(provider="heuristics")):
+        report = consolidator_agent_node({"risk_assessment": risk})["consolidated_report"]
     assert report.review_outcome == ReviewOutcome.CLEAN
     assert "Complexity Delta" not in report.summary_markdown
     assert "Test Coverage Included" not in report.summary_markdown
@@ -69,7 +70,6 @@ def test_same_symbol_metrics_group_without_losing_sarif_evidence():
 
 
 def test_github_summary_does_not_duplicate_inventory_or_hide_coverage():
-    from sentinel.pr_summary import render_pr_summary
     from sentinel.quality.models import ContextualAdvice
     review = QualityReview(snapshot_id="abc", policy_id="test", analyzed_files=["app.py"], specialists=["maintainability"],
                            contextual_advice=[ContextualAdvice(fingerprints=[str(i)], subject=f"app.f{i}", status="budget_exhausted") for i in range(100)])

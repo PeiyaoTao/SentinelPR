@@ -2,13 +2,13 @@
 
 [Back to README](../README.md) · [GitHub variables](github-actions.md) · [Model evaluation](development.md#comparing-advice-models)
 
-Configuration lives in [config.py](../src/sentinel/config.py); endpoint and credential resolution live in [llm.py](../src/sentinel/llm.py). Environment settings are loaded when the process imports SentinelPR. There is no user configuration YAML loader.
+Configuration, endpoint selection, and credential resolution live in [config.py](../src/sentinel/config.py) as an immutable (`frozen=True`) `SentinelConfig`. Environment settings are loaded when the process imports SentinelPR via `SentinelConfig.from_env()`. There is no user configuration YAML loader.
 
 ## Providers and model roles
 
 The CLI accepts `heuristics`, `ollama`, `deepseek`, `openai`, and `gemini`. An explicit `SENTINEL_LLM_PROVIDER` selects the provider; otherwise provider-specific keys are detected in this order: DeepSeek, OpenAI, Gemini. Without a selection or provider key, the default is `heuristics`.
 
-The current optional critic, contextual quality reviewer, and repository project assessor use **`FRONTIER_MODEL`**. Scanning, risk metrics, reproduction templates, and PR executive summaries are deterministic. `FAST_MODEL` remains available in configuration and report labels, but no current review stage calls the fast tier. Model labels in a report do not demonstrate that both tiers ran.
+Optional contextual review routes by complexity: `FRONTIER_MODEL` handles deeper `logic`/concurrency hypotheses, `security` quality observations, and repository project assessment; `FAST_MODEL` handles lightweight `anti_bloat`, `LOW`/`SUGGESTION`, deterministic `STATIC_PATTERN` findings, and routine quality advice. Scanning, risk metrics, reproduction templates, and PR executive summaries remain deterministic. Same-file critic findings sharing a tier are batched into one call, and independent critic/quality groups execute concurrently up to `SENTINEL_LLM_MAX_CONCURRENCY`.
 
 Use a model identifier supported by your endpoint. Built-in names are implementation defaults, not a recommendation or guarantee of current provider availability. The adapter expects an OpenAI-compatible chat-completions endpoint and requests JSON output for structured model decisions.
 
@@ -18,8 +18,8 @@ Use a model identifier supported by your endpoint. Built-in names are implementa
 | `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | Provider-specific credentials |
 | `SENTINEL_API_KEY` | Generic credential override for local processes; also set the provider explicitly |
 | `SENTINEL_BASE_URL` | API base URL, including `/v1` where required by the endpoint |
-| `FRONTIER_MODEL` | Model used by the optional review stages |
-| `FAST_MODEL` | Retained fast-tier configuration and report label |
+| `FRONTIER_MODEL` | High-reasoning model for deep hypotheses, security quality, and project assessment |
+| `FAST_MODEL` | Fast/cost-effective model for anti-bloat, pattern findings, and routine quality advice |
 
 Keep credentials in your shell environment or CI secret store. SentinelPR does not automatically load a `.env` file. Selected source excerpts are sent to the configured model endpoint.
 
@@ -41,7 +41,7 @@ Replace the model placeholder before running. In Bash, set the same variables wi
 | Contextual quality advice | 5 | 18,000 characters of serialized observations/excerpts; system instructions are additional | `--no-llm-quality` or `SENTINEL_LLM_QUALITY=false` |
 | Repository project assessment | 1 | 48,000 characters of serialized project context; system instructions are additional | Select `heuristics` to disable all model stages |
 
-Stage budgets allow up to 13 calls in PR mode and 14 in repository mode, but shared time/output budgets can stop model work earlier. Static analysis and executable validation continue. Security/correctness candidates are prioritized before lower-severity advice.
+Stage budgets start at 8 critic findings and 5 quality groups and scale smoothly up to hard ceilings (16 / 10) for PRs modifying more than 10 Python files when `SENTINEL_LLM_ADAPTIVE_BUDGET=true`. When both stages are enabled with sufficient budget, `ReviewBudget` protects 30% of the shared time/output allowance so earlier stages cannot starve `quality`, while allowing unused critic budget to roll over. Static analysis and executable validation continue regardless of model budgets. Security/correctness candidates are prioritized before lower-severity advice.
 
 | Environment variable | Default | Scope |
 | --- | --- | --- |
@@ -50,33 +50,42 @@ Stage budgets allow up to 13 calls in PR mode and 14 in repository mode, but sha
 | `SENTINEL_LLM_MAX_OUTPUT_TOKENS` | `8192` | Provider `max_tokens` per response |
 | `SENTINEL_LLM_REVIEW_OUTPUT_TOKENS` | `65536` | Shared output allowance; each attempted call reserves its full cap, including failed requests |
 | `SENTINEL_LLM_CACHE_DIR` | Empty (disabled) | Optional persistent directory for exact-context response reuse |
+| `SENTINEL_LLM_MAX_EVIDENCE_ROUNDS` | `1` (max `2`) | Bounded follow-up evidence rounds for critic and contextual quality stages |
+| `SENTINEL_LLM_MAX_CONCURRENCY` | `4` (range `1..8`) | Bounded worker concurrency across independent critic/quality groups |
+| `SENTINEL_LLM_ADAPTIVE_BUDGET` | `true` | Scale critic/quality call caps smoothly for PRs > 10 Python files (hard cap 16/10) |
+| `SENTINEL_SANDBOX_IMAGE` | `sentinel-checks:local` | Prepared offline container image used by PR reproduction tests |
 
 Deadlines terminate the local HTTP worker. They cannot guarantee the provider immediately stops remote generation or billing. Output limits do not cover input tokens or guarantee a monetary cost; reasoning-token accounting depends on the endpoint. Use reported usage to tune these limits, especially for reasoning models. A deeper review can increase these values and `SENTINEL_QUALITY_MAX_GROUPS` explicitly.
 
 Each request logs its stage, deadline, completion status, duration and numeric provider-reported usage. JSON/SARIF retain the accounting; missing usage remains unavailable. Timeout, shared-budget exhaustion, truncation or invalid model output prevents an otherwise CLEAN review from being reported complete. Existing blocking findings retain precedence. Per-stage selection budgets still disclose unassessed observations separately.
 
-Cache entries expire after 24 hours. Reuse requires matching endpoint, model, parameters, exact prompt/excerpts, reviewer implementation, configuration and supplied source snapshot (Python files for PR review, all collected files for repository review). This permits repeated documentation-only PR revisions to reuse unchanged code analysis. Cached responses still undergo normal schema/citation validation. Use a trusted cache directory: entries contain model responses and may contain source excerpts or sensitive findings. Do not let target code or untrusted contributors write it. Failed/incomplete transports are not cached. Contextual schema/citation rejection during a review also removes that response from the cache.
+Cache entries expire after 24 hours. Reuse requires matching endpoint, model, parameters, exact prompt/excerpts, reviewer implementation, configuration, and supplied context scope (per-excerpt file hashes for critic/quality calls, or supplied snapshot hash for whole-snapshot calls). Updating an unrelated file in a multi-file PR therefore preserves cache hits on unchanged files. Cached responses still undergo normal schema/citation validation. Use a trusted cache directory: entries contain model responses and may contain source excerpts or sensitive findings. Do not let target code or untrusted contributors write it. Failed/incomplete transports are not cached, and `complete_json()` validates schemas and source citations before writing an entry to the cache.
 
 `SENTINEL_QUALITY_MAX_GROUPS` changes the quality call budget; `0` prevents calls. `SENTINEL_QUALITY_CONTEXT_CHARS` changes its context budget and must be at least `1000`. Boolean switches accept `true` or `false` case-insensitively. Invalid values fail configuration loading.
 
-Other limits can be set through the Python API before invoking a graph:
+Other limits can be set by constructing an immutable `SentinelConfig` (or calling `with_overrides()`) and passing it to `review_repository(..., config=cfg)` or `review_pr(..., config=cfg)`:
 
 ```python
-from sentinel.config import default_config
+from sentinel.config import SentinelConfig, default_config
+from sentinel.graph import review_repository
 
-# Critic budget and timeout
-default_config.llm_critic_max_findings = 8
-default_config.llm_critic_context_chars = 12000
-default_config.llm_timeout_seconds = 180
+cfg = default_config.with_overrides(
+    # Critic budget and timeout
+    llm_critic_max_findings=8,
+    llm_critic_context_chars=12000,
+    llm_timeout_seconds=180.0,
+    # Static specialist policy
+    quality_max_function_lines=80,
+    quality_max_nesting=4,
+    quality_max_complexity=10,
+    quality_duplicate_min_statements=6,
+    quality_max_findings=200,
+    quality_include_tests=False,
+    quality_forbidden_dependencies={"app.domain": ["app.api"]},
+)
 
-# Static specialist policy
-default_config.quality_max_function_lines = 80
-default_config.quality_max_nesting = 4
-default_config.quality_max_complexity = 10
-default_config.quality_duplicate_min_statements = 6
-default_config.quality_max_findings = 200
-default_config.quality_include_tests = False
-default_config.quality_forbidden_dependencies = {"app.domain": ["app.api"]}
+# Or construct SentinelConfig(...) directly for isolated per-review settings.
+result = review_repository(".", config=cfg)
 ```
 
 Tests are indexed for relationships but excluded from specialist advice by default. Hitting the static finding limit makes static review incomplete. Changing the static specialist policy requires an explicitly refreshed [baseline](usage.md#repository-quality-baselines).

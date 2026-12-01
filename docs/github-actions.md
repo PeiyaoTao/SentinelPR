@@ -6,6 +6,7 @@ The YAML files are the executable source of truth. This guide describes setup an
 
 | Workflow | Trigger | Results |
 | --- | --- | --- |
+| [ci.yml](../.github/workflows/ci.yml) | PR and push to `main` | Ruff, mypy, pytest, offline `eval_suite`, `behavior_eval --fail-on-regression`, and `quality_eval` replay gate |
 | [sentinel_review.yml](../.github/workflows/sentinel_review.yml) | PR opened, updated, or reopened | GitHub review when permitted; Markdown, SARIF, and JSON artifacts |
 | [sentinel_repo_audit.yml](../.github/workflows/sentinel_repo_audit.yml) | Manual dispatch | Job summary, Markdown/SARIF artifacts, attempted Code Scanning upload |
 
@@ -25,17 +26,22 @@ The workflows already request permissions; avoid broadening unrelated token perm
 | Actions variable | Default when unset | Effect |
 | --- | --- | --- |
 | `SENTINEL_LLM_PROVIDER` | Auto-detection from available provider keys | Select provider, or `heuristics` |
-| `FRONTIER_MODEL` | Provider configuration default | Model for optional review stages |
-| `FAST_MODEL` | Provider configuration default | Legacy tier configuration/report label; current stages use frontier |
+| `FRONTIER_MODEL` | Provider configuration default | High-reasoning model for logic/concurrency, security quality, and project assessment |
+| `FAST_MODEL` | Provider configuration default | Fast model for anti-bloat, pattern findings, and routine quality advice |
 | `SENTINEL_BASE_URL` | Provider endpoint | Custom compatible endpoint |
 | `SENTINEL_LLM_CRITIC` | `true` | Enable code-finding contextual critic |
 | `SENTINEL_LLM_QUALITY` | `true` | Enable contextual quality advice |
+| `SENTINEL_LLM_MAX_EVIDENCE_ROUNDS` | `1` | Bounded follow-up evidence rounds per review stage |
+| `SENTINEL_LLM_MAX_CONCURRENCY` | `4` | Bounded concurrent workers across independent critic/quality groups |
+| `SENTINEL_LLM_ADAPTIVE_BUDGET` | `true` | Adapt critic/quality call caps for large PRs within hard safety ceilings |
 | `SENTINEL_QUALITY_MAX_GROUPS` | `5` | Maximum additional quality calls; `0` prevents calls |
 | `SENTINEL_QUALITY_CONTEXT_CHARS` | `18000` | Quality observation/excerpt payload budget |
-| `SENTINEL_LLM_TIMEOUT_SECONDS` | `180` | Hard per-request deadline |
-| `SENTINEL_LLM_REVIEW_SECONDS` | `600` | Shared model-review time window |
-| `SENTINEL_LLM_MAX_OUTPUT_TOKENS` | `8192` | Output cap per model response |
-| `SENTINEL_LLM_REVIEW_OUTPUT_TOKENS` | `65536` | Reserved output allowance across model calls |
+| `SENTINEL_LLM_TIMEOUT_SECONDS` | `240` | Hard per-request deadline |
+| `SENTINEL_LLM_REVIEW_SECONDS` | `1200` | Shared model-review time window |
+| `SENTINEL_LLM_MAX_OUTPUT_TOKENS` | `16384` | Output cap per model response |
+| `SENTINEL_LLM_REVIEW_OUTPUT_TOKENS` | `131072` | Reserved output allowance across model calls |
+| `SENTINEL_FAIL_ON_CHANGES` | `false` | Fail the workflow job (red check) when outcome is `CHANGES_REQUIRED` (exit `1`) |
+| `SENTINEL_FAIL_ON_INCOMPLETE` | `false` | Fail the workflow job (red check) when outcome is `INCOMPLETE_REVIEW` (exit `2`) |
 
 The YAML also contains some legacy secret fallbacks for configuration values; prefer variables for non-secret settings. A library environment variable is not automatically an Actions repository variable: only values explicitly forwarded by a workflow reach its process. For example, the provided workflows forward provider-specific keys, not the generic `SENTINEL_API_KEY` override.
 
@@ -58,7 +64,7 @@ The GitHub entry point checks that the PR is open and both base/head SHAs are cu
 | `CLEAN` with retained code findings | Comment |
 | `CLEAN` with no retained code findings | Approve |
 
-Specialist quality observations remain advisory and do not themselves prevent approval. A `CLEAN` outcome only describes the supported checks; see [report interpretation](reports.md). If the review API rejects a submission, the entry point attempts an informational issue comment and retains the outcome's exit code.
+Specialist quality observations remain advisory and do not themselves prevent approval. A `CLEAN` outcome only describes the supported checks; see [report interpretation](reports.md). Expected review outcomes (`CHANGES_REQUIRED` exit `1` and `INCOMPLETE_REVIEW` exit `2`) publish the PR review / Job Summary and emit workflow warnings without failing the Actions job as a process crash unless `SENTINEL_FAIL_ON_CHANGES=true` or `SENTINEL_FAIL_ON_INCOMPLETE=true` is configured; infrastructure/runtime errors (exit `3` or unhandled exceptions) still fail the job. If the review API rejects a submission, the entry point attempts an informational issue comment and retains the outcome's exit code.
 
 The provided workflow disables publication for fork and Dependabot PRs and attempts artifact upload even after failure. Missing model credentials can limit model review. PR artifacts are named `sentinel-pr-review`; manual audit artifacts are `sentinelpr-repo-review`. Manual Code Scanning upload is allowed to fail independently, so check that step's result rather than assuming a SARIF file was published.
 

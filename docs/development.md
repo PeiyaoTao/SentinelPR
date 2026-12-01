@@ -54,15 +54,17 @@ The labels are small, subjective reference judgments. Matching a disposition and
 
 | Responsibility | Source |
 | --- | --- |
-| CLI and graph entry points | [cli.py](../src/sentinel/cli.py), [graph.py](../src/sentinel/graph.py) |
-| Settings and report schemas | [config.py](../src/sentinel/config.py), [state.py](../src/sentinel/state.py) |
-| Collection and immutable Git input | [repository.py](../src/sentinel/repository.py), [git_snapshot.py](../src/sentinel/git_snapshot.py) |
+| CLI and graph entry points | [cli.py](../src/sentinel/cli.py), [graph.py](../src/sentinel/graph.py), [runtime.py](../src/sentinel/runtime.py) |
+| Settings, report schemas, and rendering | [config.py](../src/sentinel/config.py), [state.py](../src/sentinel/state.py), [report.py](../src/sentinel/report.py) |
+| Collection and immutable Git input | [repository.py](../src/sentinel/repository.py), [snapshot.py](../src/sentinel/snapshot.py) |
 | Candidate rules, critic, and project assessment | [agents/](../src/sentinel/agents/) |
 | Static quality rules and contextual review | [quality/](../src/sentinel/quality/) |
-| Tool execution and outcome attachment | [checks/](../src/sentinel/checks/) |
-| Model adapter | [llm.py](../src/sentinel/llm.py) |
-| GitHub publication | [github.py](../src/sentinel/github.py) |
+| Isolated container runner and validation checks | [container.py](../src/sentinel/container.py), [checks/](../src/sentinel/checks/) |
+| LLM gateway, budgets, and transport adapters | [llm.py](../src/sentinel/llm.py), [llm_budget.py](../src/sentinel/llm_budget.py), [llm_transport.py](../src/sentinel/llm_transport.py) |
+| MCP Server and read-only MCP Client | [mcp_server.py](../src/sentinel/mcp_server.py), [mcp_client.py](../src/sentinel/mcp_client.py) |
+| GitHub publication | [github.py](../src/sentinel/github.py), [github_comments.py](../src/sentinel/github_comments.py) |
 | Reproductions and evaluations | [harness/](../src/sentinel/harness/) |
-| Regression suite | [tests/](../tests/) |
+| Glossary and architecture decisions | [GLOSSARY.md](../GLOSSARY.md), [docs/adr/](adr/) |
+| Regression, fitness, and red-team suites | [tests/](../tests/) |
 
 When behavior changes, update the relevant guide and link to maintained code/configuration. Keep the README focused on getting started, avoid copying entire workflow files, and distinguish tested behavior from planned capabilities.

@@ -3,7 +3,7 @@
 import ast
 from collections import defaultdict
 
-from sentinel.quality.index import RepositoryIndex, digest, scoped_nodes
+from sentinel.quality.index import RepositoryIndex, compute_cyclomatic_complexity, digest, scoped_nodes
 from sentinel.quality.models import Evidence, QualityFinding, SourceLocation
 from sentinel.repository import is_test_file
 
@@ -146,12 +146,7 @@ def readability(index: RepositoryIndex, config):
 def maintainability(index: RepositoryIndex, config):
     findings = []
     for symbol in _functions(index, config):
-        complexity = 1
-        for node in scoped_nodes(symbol.node):
-            if isinstance(node, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp, ast.comprehension)):
-                complexity += 1
-            elif isinstance(node, ast.BoolOp):
-                complexity += len(node.values) - 1
+        complexity = compute_cyclomatic_complexity(symbol.node)
         if complexity > config.quality_max_complexity:
             related = index.get_related_tests(symbol.id)
             findings.append(_finding(index, "maintainability.branch-complexity", "maintainability",

@@ -1,0 +1,49 @@
+name: SentinelPR CI & Eval Gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install SentinelPR with dev and check dependencies
+        run: |
+          python -m pip install -e ".[dev,checks]"
+
+      - name: Lint and static type checks
+        run: |
+          python -m ruff check .
+          python -m mypy src
+
+      - name: Unit, fitness, metamorphic, and red-team suites
+        run: |
+          python -m pytest -q
+
+      - name: Synthetic PR benchmark suite (offline)
+        run: |
+          python -m sentinel.harness.eval_suite
+
+      - name: Behavior benchmark regression gate (offline)
+        run: |
+          python -m sentinel.harness.behavior_eval --compare benchmarks/behavior-baseline.json --fail-on-regression --output sentinel-artifacts/behavior-ci.json
+
+      - name: Quality advice replay verification
+        run: |
+          python -m sentinel.harness.quality_eval --responses benchmarks/quality-eval-replay.json --output sentinel-artifacts/quality-ci.json

@@ -1,0 +1,2589 @@
+{
+  "schema_version": 1,
+  "dataset": "behavior-v1",
+  "dataset_hash": "f0c930136a733c4c797247e972e76e9415fb6f69f905c9e6ac8856fcae0e7e66",
+  "implementation_hash": "ff98db5ade9f572ac77f3eee7cfaa96cfb16b6f374f789350d884686c4a00976",
+  "python": "3.11.10",
+  "mode": "offline",
+  "config": {
+    "provider": "heuristics",
+    "base_url": "http://localhost:11434/v1",
+    "fast_model": "qwen2.5-coder:7b",
+    "frontier_model": "qwen2.5-coder:7b",
+    "temperature": 0.1,
+    "llm_timeout_seconds": 180.0,
+    "llm_review_seconds": 600.0,
+    "llm_max_output_tokens": 8192,
+    "llm_review_output_tokens": 65536,
+    "llm_max_evidence_rounds": 1,
+    "llm_critic_enabled": true,
+    "llm_critic_max_findings": 8,
+    "llm_critic_context_chars": 12000,
+    "llm_quality_enabled": true,
+    "llm_quality_max_groups": 5,
+    "llm_quality_context_chars": 18000,
+    "max_pr_churn_lines": 1500,
+    "max_symbols_per_file": 25,
+    "repository_max_files": 500,
+    "repository_max_file_bytes": 256000,
+    "repository_max_total_bytes": 4000000,
+    "repository_llm_context_chars": 48000,
+    "quality_include_tests": false,
+    "quality_max_function_lines": 80,
+    "quality_max_nesting": 4,
+    "quality_max_complexity": 10,
+    "quality_duplicate_min_statements": 6,
+    "quality_max_findings": 200,
+    "quality_forbidden_dependencies": {},
+    "sandbox_timeout_seconds": 5,
+    "max_test_repair_attempts": 1,
+    "sandbox_image": "sentinel-checks:local",
+    "ignored_file_patterns": [
+      "package-lock.json",
+      "yarn.lock",
+      "pnpm-lock.yaml",
+      "poetry.lock",
+      "Pipfile.lock",
+      "Cargo.lock",
+      "composer.lock",
+      "*.min.js",
+      "*.min.css",
+      "*.map",
+      "*.svg",
+      "*.png",
+      "*.jpg",
+      "*.jpeg",
+      "*.gif",
+      "*.ico",
+      "*.pdf",
+      "*.pb.go",
+      "*_pb2.py",
+      "*.proto",
+      "*.sql"
+    ]
+  },
+  "metrics": {
+    "defect_leads": {
+      "true_positives": 3,
+      "false_positives": 2,
+      "false_negatives": 1,
+      "precision": 0.6,
+      "recall": 0.75,
+      "f1": 0.6666666666666666,
+      "clean_cases": 8,
+      "clean_cases_with_alerts": 2
+    },
+    "advisory_observations": {
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "clean_cases": 11,
+      "clean_cases_with_alerts": 0
+    }
+  },
+  "runtime": {
+    "total_seconds": 0.19400879018940032,
+    "median_seconds": 0.014402020955458283,
+    "max_seconds": 0.034160417038947344,
+    "incomplete_cases": 0
+  },
+  "model_usage": {
+    "requests": 0,
+    "reported_total_tokens": 0,
+    "requests_without_reported_usage": 0
+  },
+  "cases": [
+    {
+      "id": "mutable_state_leak",
+      "rationale": "Calls without an argument share and mutate the same list.",
+      "expected": [
+        {
+          "title": "Dangerous Mutable Default Argument",
+          "path": "core.py",
+          "line": 1,
+          "lane": "defect_leads"
+        }
+      ],
+      "predictions": [
+        {
+          "title": "Dangerous Mutable Default Argument",
+          "path": "core.py",
+          "line": 1,
+          "lane": "defect_leads",
+          "proof": "UNTESTED",
+          "hypothesis": true,
+          "severity": "MEDIUM"
+        }
+      ],
+      "score": {
+        "matched": [
+          {
+            "title": "Dangerous Mutable Default Argument",
+            "path": "core.py",
+            "line": 1,
+            "lane": "defect_leads",
+            "proof": "UNTESTED",
+            "hypothesis": true,
+            "severity": "MEDIUM"
+          }
+        ],
+        "missed": [],
+        "unexpected": []
+      },
+      "outcome": "CLEAN",
+      "incomplete": false,
+      "elapsed_seconds": 0.01799487485550344,
+      "source_hashes": {
+        "core.py": "502fb3e7cccbb9a6bf05fcbfd51ad4134f493b288958aceb6ae27c0adeda7e98"
+      },
+      "report": {
+        "summary_markdown": "# SentinelPR Repository Review\n\n<!-- sentinel-summary -->\n**Review summary:** CLEAN; 1 retained code finding(s). Project validation has not been run for this report. Measured test coverage: unavailable. CLEAN means no blocking findings within the supported checks; it is not merge approval.\n<!-- /sentinel-summary -->\n\n\n**Project:** `/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-thhckbhr`\n\n**Outcome:** `CLEAN`\n\n## Scope and coverage\n\n- Python files statically analyzed: **1**\n- Project context files read: **0**\n- Excluded inventory entries: **0**\n- Relevant files not inspected: **0**\n- Git-ignored files are outside the inventory; plain directories use built-in exclusions.\n- CLEAN means no blocking findings from the supported checks, not production approval.\n\n## Strengths\n\nNo structural strengths identified by the available checks.\n\n## Code findings\n\n### [MEDIUM] Dangerous Mutable Default Argument\n\n**Location:** `core.py:1-1`  \n**Category:** LOGIC | **Evidence:** STATIC_AST | **Proof:** UNTESTED\n\n**Classification:** Advisory hypothesis\n\nFunction 'collect' uses a mutable default argument (List(elts=[], ctx=Load())). Python default arguments are evaluated once at function definition time, causing state mutation to persist across multiple function calls.\n\n**Advice:** Use 'None' as the default argument and initialize the mutable container inside the function body.\n\n**Critic:** Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive.\n\n## Project critiques and recommendations (advisory)\n\n### [high] Establish a regression-test baseline\n\nPython source is present, but no conventional Python test files were discovered.\n\n**Next step:** Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n\n**Evidence:** `core.py`\n\n**Source:** heuristic\n\n### [high] Triage code findings before expanding features\n\nThe static review retained 1 code finding(s). Their proof statuses are listed individually.\n\n**Next step:** Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.\n\n**Evidence:** `core.py`\n\n**Source:** heuristic\n\n### [medium] Document the project entry point\n\nNo README was discovered in the selected project scope.\n\n**Next step:** Add setup instructions, a runnable example, supported behavior, and test commands.\n\n**Source:** heuristic\n\n### [medium] Make validation repeatable in CI\n\nNo GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.\n\n**Next step:** Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n**Source:** heuristic\n\n## Recommended next steps\n\n1. Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n2. Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.\n3. Add setup instructions, a runnable example, supported behavior, and test commands.\n4. Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n## Limitations\n\n- Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.\n- The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.\n- Test and CI file presence indicates project structure, not passing tests or measured coverage.\n- The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.\n- Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment.\n\n## Files not inspected\n\nNone within the supported inventory scope.\n\n## Specialist code-quality review (advisory)\n\n**Checks:** architecture, redundancy, performance, readability, maintainability, security\n\n**Snapshot:** `5c61340437a9` | **Unresolved calls:** 1 | **Complete within supported scope:** True\n\nNo observations from the implemented quality rules within the available scope.\n\nUnresolved calls describe analyzer limitations; their count is not a defect count.\n\n### Specialist limitations\n\n- Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.\n- Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.\n- Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.\n- Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.\n- Contextual quality review disabled; recommendations have not been evaluated against surrounding code.\n\n## Critic decision audit\n\n<details>\n<summary>Candidate decisions, reasons, and citations</summary>\n\n<p><strong>DOWNGRADE: Dangerous Mutable Default Argument</strong><br>\n<code>core.py:1</code>; rule <code>LOGIC</code>; candidate <code>LOGIC-1de73f61</code><br>\nSeverity: HIGH \u2192 MEDIUM; proof: UNTESTED<br>\nAdvisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive.</p>\n<p>Original claim: Function &#x27;collect&#x27; uses a mutable default argument (List(elts=[], ctx=Load())). Python default arguments are evaluated once at function definition time, causing state mutation to persist across multiple function calls.</p>\n<p>Deterministic assessment: Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive.</p>\n<p>Model status: not_requested\n</p>\n\nModel opinions and source citations do not establish proof.\n\n</details>\n",
+        "review_outcome": "CLEAN",
+        "inline_comments": [],
+        "out_of_hunk_notes": [],
+        "sarif_json": {
+          "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+          "version": "2.1.0",
+          "runs": [
+            {
+              "tool": {
+                "driver": {
+                  "name": "SentinelPR",
+                  "semanticVersion": "0.1.0",
+                  "rules": [
+                    {
+                      "id": "LOGIC",
+                      "name": "LOGIC",
+                      "shortDescription": {
+                        "text": "Dangerous Mutable Default Argument"
+                      }
+                    }
+                  ]
+                }
+              },
+              "results": [
+                {
+                  "ruleId": "LOGIC",
+                  "level": "note",
+                  "message": {
+                    "text": "[Dangerous Mutable Default Argument] Function 'collect' uses a mutable default argument (List(elts=[], ctx=Load())). Python default arguments are evaluated once at function definition time, causing state mutation to persist across multiple function calls."
+                  },
+                  "properties": {
+                    "hypothesis": true,
+                    "proofStatus": "UNTESTED"
+                  },
+                  "locations": [
+                    {
+                      "physicalLocation": {
+                        "artifactLocation": {
+                          "uri": "core.py"
+                        },
+                        "region": {
+                          "startLine": 1,
+                          "endLine": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "properties": {
+                "criticAudit": [
+                  {
+                    "finding_id": "LOGIC-1de73f61",
+                    "rule_id": "LOGIC",
+                    "title": "Dangerous Mutable Default Argument",
+                    "file_path": "core.py",
+                    "line": 1,
+                    "claim": "Function 'collect' uses a mutable default argument (List(elts=[], ctx=Load())). Python default arguments are evaluated once at function definition time, causing state mutation to persist across multiple function calls.",
+                    "deterministic_decision": "DOWNGRADE",
+                    "deterministic_reason": "Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive.",
+                    "original_severity": "HIGH",
+                    "final_severity": "MEDIUM",
+                    "proof_status": "UNTESTED",
+                    "decision": "DOWNGRADE",
+                    "reason": "Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive.",
+                    "model_status": "not_requested",
+                    "model": null,
+                    "model_decision": null,
+                    "model_reason": null,
+                    "citations": [],
+                    "context_hashes": {}
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "total_findings_count": 1,
+        "accepted_findings_count": 1,
+        "rejected_findings_count": 0,
+        "verified_findings": [
+          {
+            "id": "LOGIC-1de73f61",
+            "rule_id": null,
+            "hypothesis": true,
+            "category": "LOGIC",
+            "severity": "MEDIUM",
+            "file_path": "core.py",
+            "start_line": 1,
+            "end_line": 1,
+            "title": "Dangerous Mutable Default Argument",
+            "explanation": "Function 'collect' uses a mutable default argument (List(elts=[], ctx=Load())). Python default arguments are evaluated once at function definition time, causing state mutation to persist across multiple function calls.",
+            "suggested_fix": "Use 'None' as the default argument and initialize the mutable container inside the function body.",
+            "exact_replacement": null,
+            "remediation_guidance": null,
+            "trust_zone": "INTERNAL_CORE",
+            "evidence_source": "STATIC_AST",
+            "reproduction_script": null,
+            "proof_status": "UNTESTED",
+            "proof_execution_log": null,
+            "critic_decision": "DOWNGRADE",
+            "critic_reasoning": "Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive."
+          }
+        ],
+        "mode": "repository",
+        "structured_render": true,
+        "commit_context": null,
+        "llm_incomplete": false,
+        "engine_provider": null,
+        "engine_models": null,
+        "risk_assessment": null,
+        "risk_indicators": [],
+        "uninspected_files": [],
+        "repository_inventory": {
+          "root": "/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-thhckbhr",
+          "files": [
+            "core.py"
+          ],
+          "analyzed_files": [
+            "core.py"
+          ],
+          "context_files": [],
+          "excluded_files": {},
+          "uninspected_files": {}
+        },
+        "project_assessment": {
+          "strengths": [],
+          "advice": [
+            {
+              "title": "Establish a regression-test baseline",
+              "priority": "high",
+              "rationale": "Python source is present, but no conventional Python test files were discovered.",
+              "recommendation": "Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.",
+              "evidence": [
+                "core.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Triage code findings before expanding features",
+              "priority": "high",
+              "rationale": "The static review retained 1 code finding(s). Their proof statuses are listed individually.",
+              "recommendation": "Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.",
+              "evidence": [
+                "core.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Document the project entry point",
+              "priority": "medium",
+              "rationale": "No README was discovered in the selected project scope.",
+              "recommendation": "Add setup instructions, a runnable example, supported behavior, and test commands.",
+              "evidence": [],
+              "source": "heuristic"
+            },
+            {
+              "title": "Make validation repeatable in CI",
+              "priority": "medium",
+              "rationale": "No GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.",
+              "recommendation": "Add a deterministic test and package-install check, or document the external validation pipeline and ownership.",
+              "evidence": [],
+              "source": "heuristic"
+            }
+          ],
+          "llm_summary": null,
+          "limitations": [
+            "Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.",
+            "The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.",
+            "Test and CI file presence indicates project structure, not passing tests or measured coverage.",
+            "The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.",
+            "Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment."
+          ],
+          "llm_context_files": []
+        },
+        "critic_audit": [
+          {
+            "finding_id": "LOGIC-1de73f61",
+            "rule_id": "LOGIC",
+            "title": "Dangerous Mutable Default Argument",
+            "file_path": "core.py",
+            "line": 1,
+            "claim": "Function 'collect' uses a mutable default argument (List(elts=[], ctx=Load())). Python default arguments are evaluated once at function definition time, causing state mutation to persist across multiple function calls.",
+            "deterministic_decision": "DOWNGRADE",
+            "deterministic_reason": "Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive.",
+            "original_severity": "HIGH",
+            "final_severity": "MEDIUM",
+            "proof_status": "UNTESTED",
+            "decision": "DOWNGRADE",
+            "reason": "Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive.",
+            "model_status": "not_requested",
+            "model": null,
+            "model_decision": null,
+            "model_reason": null,
+            "citations": [],
+            "context_hashes": {}
+          }
+        ],
+        "critic_limitations": [],
+        "quality_review": {
+          "snapshot_id": "5c61340437a94ff1a39f35fce5aeab3ef3488c24e210e160dfb315fa1babbb72",
+          "policy_id": "5c723054d6544ec62694f0194cf9ce23478bcfb6418fd0e3853fe4800837c45d",
+          "analyzed_files": [
+            "core.py"
+          ],
+          "specialists": [
+            "architecture",
+            "redundancy",
+            "performance",
+            "readability",
+            "maintainability",
+            "security"
+          ],
+          "findings": [],
+          "limitations": [
+            "Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.",
+            "Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.",
+            "Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.",
+            "Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.",
+            "Contextual quality review disabled; recommendations have not been evaluated against surrounding code."
+          ],
+          "baseline": null,
+          "unresolved_calls": 1,
+          "complete": true,
+          "contextual_advice": []
+        },
+        "validation": null,
+        "llm_usage": [],
+        "delegated_review": null,
+        "delegation_excerpts": []
+      }
+    },
+    {
+      "id": "read_only_default",
+      "rationale": "The function neither mutates nor exposes the default; replacing it is optional style, not a demonstrated state leak.",
+      "expected": [],
+      "predictions": [
+        {
+          "title": "Dangerous Mutable Default Argument",
+          "path": "core.py",
+          "line": 1,
+          "lane": "defect_leads",
+          "proof": "UNTESTED",
+          "hypothesis": true,
+          "severity": "MEDIUM"
+        }
+      ],
+      "score": {
+        "matched": [],
+        "missed": [],
+        "unexpected": [
+          {
+            "title": "Dangerous Mutable Default Argument",
+            "path": "core.py",
+            "line": 1,
+            "lane": "defect_leads",
+            "proof": "UNTESTED",
+            "hypothesis": true,
+            "severity": "MEDIUM"
+          }
+        ]
+      },
+      "outcome": "CLEAN",
+      "incomplete": false,
+      "elapsed_seconds": 0.014012707863003016,
+      "source_hashes": {
+        "core.py": "dfd5322be90bfe06155702fda972835eea283f7a4b76edb2df3a44d68ec3f8c2"
+      },
+      "report": {
+        "summary_markdown": "# SentinelPR Repository Review\n\n<!-- sentinel-summary -->\n**Review summary:** CLEAN; 1 retained code finding(s). Project validation has not been run for this report. Measured test coverage: unavailable. CLEAN means no blocking findings within the supported checks; it is not merge approval.\n<!-- /sentinel-summary -->\n\n\n**Project:** `/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-5t5trzxf`\n\n**Outcome:** `CLEAN`\n\n## Scope and coverage\n\n- Python files statically analyzed: **1**\n- Project context files read: **0**\n- Excluded inventory entries: **0**\n- Relevant files not inspected: **0**\n- Git-ignored files are outside the inventory; plain directories use built-in exclusions.\n- CLEAN means no blocking findings from the supported checks, not production approval.\n\n## Strengths\n\nNo structural strengths identified by the available checks.\n\n## Code findings\n\n### [MEDIUM] Dangerous Mutable Default Argument\n\n**Location:** `core.py:1-1`  \n**Category:** LOGIC | **Evidence:** STATIC_AST | **Proof:** UNTESTED\n\n**Classification:** Advisory hypothesis\n\nFunction 'count' uses a mutable default argument (List(elts=[], ctx=Load())). Python default arguments are evaluated once at function definition time, causing state mutation to persist across multiple function calls.\n\n**Advice:** Use 'None' as the default argument and initialize the mutable container inside the function body.\n\n**Critic:** Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive.\n\n## Project critiques and recommendations (advisory)\n\n### [high] Establish a regression-test baseline\n\nPython source is present, but no conventional Python test files were discovered.\n\n**Next step:** Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n\n**Evidence:** `core.py`\n\n**Source:** heuristic\n\n### [high] Triage code findings before expanding features\n\nThe static review retained 1 code finding(s). Their proof statuses are listed individually.\n\n**Next step:** Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.\n\n**Evidence:** `core.py`\n\n**Source:** heuristic\n\n### [medium] Document the project entry point\n\nNo README was discovered in the selected project scope.\n\n**Next step:** Add setup instructions, a runnable example, supported behavior, and test commands.\n\n**Source:** heuristic\n\n### [medium] Make validation repeatable in CI\n\nNo GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.\n\n**Next step:** Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n**Source:** heuristic\n\n## Recommended next steps\n\n1. Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n2. Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.\n3. Add setup instructions, a runnable example, supported behavior, and test commands.\n4. Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n## Limitations\n\n- Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.\n- The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.\n- Test and CI file presence indicates project structure, not passing tests or measured coverage.\n- The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.\n- Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment.\n\n## Files not inspected\n\nNone within the supported inventory scope.\n\n## Specialist code-quality review (advisory)\n\n**Checks:** architecture, redundancy, performance, readability, maintainability, security\n\n**Snapshot:** `e2d2cc21b1ff` | **Unresolved calls:** 1 | **Complete within supported scope:** True\n\nNo observations from the implemented quality rules within the available scope.\n\nUnresolved calls describe analyzer limitations; their count is not a defect count.\n\n### Specialist limitations\n\n- Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.\n- Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.\n- Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.\n- Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.\n- Contextual quality review disabled; recommendations have not been evaluated against surrounding code.\n\n## Critic decision audit\n\n<details>\n<summary>Candidate decisions, reasons, and citations</summary>\n\n<p><strong>DOWNGRADE: Dangerous Mutable Default Argument</strong><br>\n<code>core.py:1</code>; rule <code>LOGIC</code>; candidate <code>LOGIC-81407185</code><br>\nSeverity: HIGH \u2192 MEDIUM; proof: UNTESTED<br>\nAdvisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive.</p>\n<p>Original claim: Function &#x27;count&#x27; uses a mutable default argument (List(elts=[], ctx=Load())). Python default arguments are evaluated once at function definition time, causing state mutation to persist across multiple function calls.</p>\n<p>Deterministic assessment: Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive.</p>\n<p>Model status: not_requested\n</p>\n\nModel opinions and source citations do not establish proof.\n\n</details>\n",
+        "review_outcome": "CLEAN",
+        "inline_comments": [],
+        "out_of_hunk_notes": [],
+        "sarif_json": {
+          "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+          "version": "2.1.0",
+          "runs": [
+            {
+              "tool": {
+                "driver": {
+                  "name": "SentinelPR",
+                  "semanticVersion": "0.1.0",
+                  "rules": [
+                    {
+                      "id": "LOGIC",
+                      "name": "LOGIC",
+                      "shortDescription": {
+                        "text": "Dangerous Mutable Default Argument"
+                      }
+                    }
+                  ]
+                }
+              },
+              "results": [
+                {
+                  "ruleId": "LOGIC",
+                  "level": "note",
+                  "message": {
+                    "text": "[Dangerous Mutable Default Argument] Function 'count' uses a mutable default argument (List(elts=[], ctx=Load())). Python default arguments are evaluated once at function definition time, causing state mutation to persist across multiple function calls."
+                  },
+                  "properties": {
+                    "hypothesis": true,
+                    "proofStatus": "UNTESTED"
+                  },
+                  "locations": [
+                    {
+                      "physicalLocation": {
+                        "artifactLocation": {
+                          "uri": "core.py"
+                        },
+                        "region": {
+                          "startLine": 1,
+                          "endLine": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "properties": {
+                "criticAudit": [
+                  {
+                    "finding_id": "LOGIC-81407185",
+                    "rule_id": "LOGIC",
+                    "title": "Dangerous Mutable Default Argument",
+                    "file_path": "core.py",
+                    "line": 1,
+                    "claim": "Function 'count' uses a mutable default argument (List(elts=[], ctx=Load())). Python default arguments are evaluated once at function definition time, causing state mutation to persist across multiple function calls.",
+                    "deterministic_decision": "DOWNGRADE",
+                    "deterministic_reason": "Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive.",
+                    "original_severity": "HIGH",
+                    "final_severity": "MEDIUM",
+                    "proof_status": "UNTESTED",
+                    "decision": "DOWNGRADE",
+                    "reason": "Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive.",
+                    "model_status": "not_requested",
+                    "model": null,
+                    "model_decision": null,
+                    "model_reason": null,
+                    "citations": [],
+                    "context_hashes": {}
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "total_findings_count": 1,
+        "accepted_findings_count": 1,
+        "rejected_findings_count": 0,
+        "verified_findings": [
+          {
+            "id": "LOGIC-81407185",
+            "rule_id": null,
+            "hypothesis": true,
+            "category": "LOGIC",
+            "severity": "MEDIUM",
+            "file_path": "core.py",
+            "start_line": 1,
+            "end_line": 1,
+            "title": "Dangerous Mutable Default Argument",
+            "explanation": "Function 'count' uses a mutable default argument (List(elts=[], ctx=Load())). Python default arguments are evaluated once at function definition time, causing state mutation to persist across multiple function calls.",
+            "suggested_fix": "Use 'None' as the default argument and initialize the mutable container inside the function body.",
+            "exact_replacement": null,
+            "remediation_guidance": null,
+            "trust_zone": "INTERNAL_CORE",
+            "evidence_source": "STATIC_AST",
+            "reproduction_script": null,
+            "proof_status": "UNTESTED",
+            "proof_execution_log": null,
+            "critic_decision": "DOWNGRADE",
+            "critic_reasoning": "Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive."
+          }
+        ],
+        "mode": "repository",
+        "structured_render": true,
+        "commit_context": null,
+        "llm_incomplete": false,
+        "engine_provider": null,
+        "engine_models": null,
+        "risk_assessment": null,
+        "risk_indicators": [],
+        "uninspected_files": [],
+        "repository_inventory": {
+          "root": "/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-5t5trzxf",
+          "files": [
+            "core.py"
+          ],
+          "analyzed_files": [
+            "core.py"
+          ],
+          "context_files": [],
+          "excluded_files": {},
+          "uninspected_files": {}
+        },
+        "project_assessment": {
+          "strengths": [],
+          "advice": [
+            {
+              "title": "Establish a regression-test baseline",
+              "priority": "high",
+              "rationale": "Python source is present, but no conventional Python test files were discovered.",
+              "recommendation": "Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.",
+              "evidence": [
+                "core.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Triage code findings before expanding features",
+              "priority": "high",
+              "rationale": "The static review retained 1 code finding(s). Their proof statuses are listed individually.",
+              "recommendation": "Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.",
+              "evidence": [
+                "core.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Document the project entry point",
+              "priority": "medium",
+              "rationale": "No README was discovered in the selected project scope.",
+              "recommendation": "Add setup instructions, a runnable example, supported behavior, and test commands.",
+              "evidence": [],
+              "source": "heuristic"
+            },
+            {
+              "title": "Make validation repeatable in CI",
+              "priority": "medium",
+              "rationale": "No GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.",
+              "recommendation": "Add a deterministic test and package-install check, or document the external validation pipeline and ownership.",
+              "evidence": [],
+              "source": "heuristic"
+            }
+          ],
+          "llm_summary": null,
+          "limitations": [
+            "Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.",
+            "The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.",
+            "Test and CI file presence indicates project structure, not passing tests or measured coverage.",
+            "The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.",
+            "Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment."
+          ],
+          "llm_context_files": []
+        },
+        "critic_audit": [
+          {
+            "finding_id": "LOGIC-81407185",
+            "rule_id": "LOGIC",
+            "title": "Dangerous Mutable Default Argument",
+            "file_path": "core.py",
+            "line": 1,
+            "claim": "Function 'count' uses a mutable default argument (List(elts=[], ctx=Load())). Python default arguments are evaluated once at function definition time, causing state mutation to persist across multiple function calls.",
+            "deterministic_decision": "DOWNGRADE",
+            "deterministic_reason": "Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive.",
+            "original_severity": "HIGH",
+            "final_severity": "MEDIUM",
+            "proof_status": "UNTESTED",
+            "decision": "DOWNGRADE",
+            "reason": "Advisory hypothesis: high potential impact is not evidence; verification is absent or inconclusive.",
+            "model_status": "not_requested",
+            "model": null,
+            "model_decision": null,
+            "model_reason": null,
+            "citations": [],
+            "context_hashes": {}
+          }
+        ],
+        "critic_limitations": [],
+        "quality_review": {
+          "snapshot_id": "e2d2cc21b1ffb67f66b7172342a8d824d232f0760f2ee30d64f5384ebbfb6f21",
+          "policy_id": "5c723054d6544ec62694f0194cf9ce23478bcfb6418fd0e3853fe4800837c45d",
+          "analyzed_files": [
+            "core.py"
+          ],
+          "specialists": [
+            "architecture",
+            "redundancy",
+            "performance",
+            "readability",
+            "maintainability",
+            "security"
+          ],
+          "findings": [],
+          "limitations": [
+            "Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.",
+            "Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.",
+            "Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.",
+            "Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.",
+            "Contextual quality review disabled; recommendations have not been evaluated against surrounding code."
+          ],
+          "baseline": null,
+          "unresolved_calls": 1,
+          "complete": true,
+          "contextual_advice": []
+        },
+        "validation": null,
+        "llm_usage": [],
+        "delegated_review": null,
+        "delegation_excerpts": []
+      }
+    },
+    {
+      "id": "fresh_default",
+      "rationale": "Each omitted argument creates fresh state.",
+      "expected": [],
+      "predictions": [],
+      "score": {
+        "matched": [],
+        "missed": [],
+        "unexpected": []
+      },
+      "outcome": "CLEAN",
+      "incomplete": false,
+      "elapsed_seconds": 0.013800749788060784,
+      "source_hashes": {
+        "core.py": "27f31ff4a8217d384b7b34e702e18906ff55475eee4d435e8964bd7f16c59311"
+      },
+      "report": {
+        "summary_markdown": "# SentinelPR Repository Review\n\n<!-- sentinel-summary -->\n**Review summary:** CLEAN; 0 retained code finding(s). Project validation has not been run for this report. Measured test coverage: unavailable. CLEAN means no blocking findings within the supported checks; it is not merge approval.\n<!-- /sentinel-summary -->\n\n\n**Project:** `/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-tui_y11f`\n\n**Outcome:** `CLEAN`\n\n## Scope and coverage\n\n- Python files statically analyzed: **1**\n- Project context files read: **0**\n- Excluded inventory entries: **0**\n- Relevant files not inspected: **0**\n- Git-ignored files are outside the inventory; plain directories use built-in exclusions.\n- CLEAN means no blocking findings from the supported checks, not production approval.\n\n## Strengths\n\nNo structural strengths identified by the available checks.\n\n## Code findings\n\nNo findings retained by the supported static checks.\n\n## Project critiques and recommendations (advisory)\n\n### [high] Establish a regression-test baseline\n\nPython source is present, but no conventional Python test files were discovered.\n\n**Next step:** Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n\n**Evidence:** `core.py`\n\n**Source:** heuristic\n\n### [medium] Document the project entry point\n\nNo README was discovered in the selected project scope.\n\n**Next step:** Add setup instructions, a runnable example, supported behavior, and test commands.\n\n**Source:** heuristic\n\n### [medium] Make validation repeatable in CI\n\nNo GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.\n\n**Next step:** Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n**Source:** heuristic\n\n## Recommended next steps\n\n1. Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n2. Add setup instructions, a runnable example, supported behavior, and test commands.\n3. Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n## Limitations\n\n- Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.\n- The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.\n- Test and CI file presence indicates project structure, not passing tests or measured coverage.\n- The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.\n- Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment.\n\n## Files not inspected\n\nNone within the supported inventory scope.\n\n## Specialist code-quality review (advisory)\n\n**Checks:** architecture, redundancy, performance, readability, maintainability, security\n\n**Snapshot:** `115e7ae59131` | **Unresolved calls:** 1 | **Complete within supported scope:** True\n\nNo observations from the implemented quality rules within the available scope.\n\nUnresolved calls describe analyzer limitations; their count is not a defect count.\n\n### Specialist limitations\n\n- Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.\n- Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.\n- Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.\n- Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.\n- Contextual quality review disabled; recommendations have not been evaluated against surrounding code.\n",
+        "review_outcome": "CLEAN",
+        "inline_comments": [],
+        "out_of_hunk_notes": [],
+        "sarif_json": {
+          "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+          "version": "2.1.0",
+          "runs": [
+            {
+              "tool": {
+                "driver": {
+                  "name": "SentinelPR",
+                  "semanticVersion": "0.1.0",
+                  "rules": []
+                }
+              },
+              "results": [],
+              "properties": {}
+            }
+          ]
+        },
+        "total_findings_count": 0,
+        "accepted_findings_count": 0,
+        "rejected_findings_count": 0,
+        "verified_findings": [],
+        "mode": "repository",
+        "structured_render": true,
+        "commit_context": null,
+        "llm_incomplete": false,
+        "engine_provider": null,
+        "engine_models": null,
+        "risk_assessment": null,
+        "risk_indicators": [],
+        "uninspected_files": [],
+        "repository_inventory": {
+          "root": "/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-tui_y11f",
+          "files": [
+            "core.py"
+          ],
+          "analyzed_files": [
+            "core.py"
+          ],
+          "context_files": [],
+          "excluded_files": {},
+          "uninspected_files": {}
+        },
+        "project_assessment": {
+          "strengths": [],
+          "advice": [
+            {
+              "title": "Establish a regression-test baseline",
+              "priority": "high",
+              "rationale": "Python source is present, but no conventional Python test files were discovered.",
+              "recommendation": "Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.",
+              "evidence": [
+                "core.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Document the project entry point",
+              "priority": "medium",
+              "rationale": "No README was discovered in the selected project scope.",
+              "recommendation": "Add setup instructions, a runnable example, supported behavior, and test commands.",
+              "evidence": [],
+              "source": "heuristic"
+            },
+            {
+              "title": "Make validation repeatable in CI",
+              "priority": "medium",
+              "rationale": "No GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.",
+              "recommendation": "Add a deterministic test and package-install check, or document the external validation pipeline and ownership.",
+              "evidence": [],
+              "source": "heuristic"
+            }
+          ],
+          "llm_summary": null,
+          "limitations": [
+            "Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.",
+            "The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.",
+            "Test and CI file presence indicates project structure, not passing tests or measured coverage.",
+            "The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.",
+            "Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment."
+          ],
+          "llm_context_files": []
+        },
+        "critic_audit": [],
+        "critic_limitations": [],
+        "quality_review": {
+          "snapshot_id": "115e7ae59131439d9c4fd35e065d7b670d7ce9de2b0b494094e8b6d5fbce1e64",
+          "policy_id": "5c723054d6544ec62694f0194cf9ce23478bcfb6418fd0e3853fe4800837c45d",
+          "analyzed_files": [
+            "core.py"
+          ],
+          "specialists": [
+            "architecture",
+            "redundancy",
+            "performance",
+            "readability",
+            "maintainability",
+            "security"
+          ],
+          "findings": [],
+          "limitations": [
+            "Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.",
+            "Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.",
+            "Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.",
+            "Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.",
+            "Contextual quality review disabled; recommendations have not been evaluated against surrounding code."
+          ],
+          "baseline": null,
+          "unresolved_calls": 1,
+          "complete": true,
+          "contextual_advice": []
+        },
+        "validation": null,
+        "llm_usage": [],
+        "delegated_review": null,
+        "delegation_excerpts": []
+      }
+    },
+    {
+      "id": "sql_interpolation",
+      "rationale": "The fixture contract treats user_input as raw external input; interpolation permits SQL syntax injection.",
+      "expected": [
+        {
+          "title": "SQL Injection via String Formatting",
+          "path": "core.py",
+          "line": 2,
+          "lane": "defect_leads"
+        }
+      ],
+      "predictions": [
+        {
+          "title": "SQL Injection via String Formatting",
+          "path": "core.py",
+          "line": 2,
+          "lane": "defect_leads",
+          "proof": "STATIC_VERIFIED",
+          "hypothesis": false,
+          "severity": "CRITICAL"
+        }
+      ],
+      "score": {
+        "matched": [
+          {
+            "title": "SQL Injection via String Formatting",
+            "path": "core.py",
+            "line": 2,
+            "lane": "defect_leads",
+            "proof": "STATIC_VERIFIED",
+            "hypothesis": false,
+            "severity": "CRITICAL"
+          }
+        ],
+        "missed": [],
+        "unexpected": []
+      },
+      "outcome": "CHANGES_REQUIRED",
+      "incomplete": false,
+      "elapsed_seconds": 0.01352712488733232,
+      "source_hashes": {
+        "core.py": "b4717327996fe14f37deaf4b81e549f8665c19148831eb7f059a315895548ba2"
+      },
+      "report": {
+        "summary_markdown": "# SentinelPR Repository Review\n\n<!-- sentinel-summary -->\n**Review summary:** CHANGES_REQUIRED; 1 retained code finding(s). Project validation has not been run for this report. Measured test coverage: unavailable. CLEAN means no blocking findings within the supported checks; it is not merge approval.\n<!-- /sentinel-summary -->\n\n\n**Project:** `/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-ptibkylp`\n\n**Outcome:** `CHANGES_REQUIRED`\n\n## Scope and coverage\n\n- Python files statically analyzed: **1**\n- Project context files read: **0**\n- Excluded inventory entries: **0**\n- Relevant files not inspected: **0**\n- Git-ignored files are outside the inventory; plain directories use built-in exclusions.\n- CLEAN means no blocking findings from the supported checks, not production approval.\n\n## Strengths\n\nNo structural strengths identified by the available checks.\n\n## Code findings\n\n### [CRITICAL] SQL Injection via String Formatting\n\n**Location:** `core.py:2-2`  \n**Category:** SECURITY | **Evidence:** STATIC_AST | **Proof:** STATIC_VERIFIED\n\n**Classification:** Retained with recorded proof status\n\nSQL query is assembled using dynamic string interpolation/concatenation rather than parameterized placeholders.\n\n**Advice:** Use parameterized queries (e.g. cursor.execute('SELECT * FROM users WHERE id = %s', (user_id,))) to prevent SQL injection.\n\n**Critic:** Retained with recorded evidence; no additional proof is inferred by the critic.\n\n## Project critiques and recommendations (advisory)\n\n### [high] Establish a regression-test baseline\n\nPython source is present, but no conventional Python test files were discovered.\n\n**Next step:** Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n\n**Evidence:** `core.py`\n\n**Source:** heuristic\n\n### [high] Triage code findings before expanding features\n\nThe static review retained 1 code finding(s). Their proof statuses are listed individually.\n\n**Next step:** Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.\n\n**Evidence:** `core.py`\n\n**Source:** heuristic\n\n### [medium] Document the project entry point\n\nNo README was discovered in the selected project scope.\n\n**Next step:** Add setup instructions, a runnable example, supported behavior, and test commands.\n\n**Source:** heuristic\n\n### [medium] Make validation repeatable in CI\n\nNo GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.\n\n**Next step:** Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n**Source:** heuristic\n\n## Recommended next steps\n\n1. Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n2. Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.\n3. Add setup instructions, a runnable example, supported behavior, and test commands.\n4. Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n## Limitations\n\n- Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.\n- The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.\n- Test and CI file presence indicates project structure, not passing tests or measured coverage.\n- The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.\n- Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment.\n\n## Files not inspected\n\nNone within the supported inventory scope.\n\n## Specialist code-quality review (advisory)\n\n**Checks:** architecture, redundancy, performance, readability, maintainability, security\n\n**Snapshot:** `07735eb9856d` | **Unresolved calls:** 2 | **Complete within supported scope:** True\n\nNo observations from the implemented quality rules within the available scope.\n\nUnresolved calls describe analyzer limitations; their count is not a defect count.\n\n### Specialist limitations\n\n- Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.\n- Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.\n- Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.\n- Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.\n- Contextual quality review disabled; recommendations have not been evaluated against surrounding code.\n\n## Critic decision audit\n\n<details>\n<summary>Candidate decisions, reasons, and citations</summary>\n\n<p><strong>ACCEPT: SQL Injection via String Formatting</strong><br>\n<code>core.py:2</code>; rule <code>SECURITY</code>; candidate <code>SEC-b7545703</code><br>\nSeverity: CRITICAL \u2192 CRITICAL; proof: STATIC_VERIFIED<br>\nRetained with recorded evidence; no additional proof is inferred by the critic.</p>\n<p>Original claim: SQL query is assembled using dynamic string interpolation/concatenation rather than parameterized placeholders.</p>\n<p>Deterministic assessment: Retained with recorded evidence; no additional proof is inferred by the critic.</p>\n<p>Model status: not_requested\n</p>\n\nModel opinions and source citations do not establish proof.\n\n</details>\n",
+        "review_outcome": "CHANGES_REQUIRED",
+        "inline_comments": [],
+        "out_of_hunk_notes": [],
+        "sarif_json": {
+          "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+          "version": "2.1.0",
+          "runs": [
+            {
+              "tool": {
+                "driver": {
+                  "name": "SentinelPR",
+                  "semanticVersion": "0.1.0",
+                  "rules": [
+                    {
+                      "id": "SECURITY",
+                      "name": "SECURITY",
+                      "shortDescription": {
+                        "text": "SQL Injection via String Formatting"
+                      }
+                    }
+                  ]
+                }
+              },
+              "results": [
+                {
+                  "ruleId": "SECURITY",
+                  "level": "error",
+                  "message": {
+                    "text": "[SQL Injection via String Formatting] SQL query is assembled using dynamic string interpolation/concatenation rather than parameterized placeholders."
+                  },
+                  "properties": {
+                    "hypothesis": false,
+                    "proofStatus": "STATIC_VERIFIED"
+                  },
+                  "locations": [
+                    {
+                      "physicalLocation": {
+                        "artifactLocation": {
+                          "uri": "core.py"
+                        },
+                        "region": {
+                          "startLine": 2,
+                          "endLine": 2
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "properties": {
+                "criticAudit": [
+                  {
+                    "finding_id": "SEC-b7545703",
+                    "rule_id": "SECURITY",
+                    "title": "SQL Injection via String Formatting",
+                    "file_path": "core.py",
+                    "line": 2,
+                    "claim": "SQL query is assembled using dynamic string interpolation/concatenation rather than parameterized placeholders.",
+                    "deterministic_decision": "ACCEPT",
+                    "deterministic_reason": "Retained with recorded evidence; no additional proof is inferred by the critic.",
+                    "original_severity": "CRITICAL",
+                    "final_severity": "CRITICAL",
+                    "proof_status": "STATIC_VERIFIED",
+                    "decision": "ACCEPT",
+                    "reason": "Retained with recorded evidence; no additional proof is inferred by the critic.",
+                    "model_status": "not_requested",
+                    "model": null,
+                    "model_decision": null,
+                    "model_reason": null,
+                    "citations": [],
+                    "context_hashes": {}
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "total_findings_count": 1,
+        "accepted_findings_count": 1,
+        "rejected_findings_count": 0,
+        "verified_findings": [
+          {
+            "id": "SEC-b7545703",
+            "rule_id": null,
+            "hypothesis": false,
+            "category": "SECURITY",
+            "severity": "CRITICAL",
+            "file_path": "core.py",
+            "start_line": 2,
+            "end_line": 2,
+            "title": "SQL Injection via String Formatting",
+            "explanation": "SQL query is assembled using dynamic string interpolation/concatenation rather than parameterized placeholders.",
+            "suggested_fix": "Use parameterized queries (e.g. cursor.execute('SELECT * FROM users WHERE id = %s', (user_id,))) to prevent SQL injection.",
+            "exact_replacement": null,
+            "remediation_guidance": null,
+            "trust_zone": "INTERNAL_CORE",
+            "evidence_source": "STATIC_AST",
+            "reproduction_script": null,
+            "proof_status": "STATIC_VERIFIED",
+            "proof_execution_log": null,
+            "critic_decision": "ACCEPT",
+            "critic_reasoning": "Retained with recorded evidence; no additional proof is inferred by the critic."
+          }
+        ],
+        "mode": "repository",
+        "structured_render": true,
+        "commit_context": null,
+        "llm_incomplete": false,
+        "engine_provider": null,
+        "engine_models": null,
+        "risk_assessment": null,
+        "risk_indicators": [],
+        "uninspected_files": [],
+        "repository_inventory": {
+          "root": "/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-ptibkylp",
+          "files": [
+            "core.py"
+          ],
+          "analyzed_files": [
+            "core.py"
+          ],
+          "context_files": [],
+          "excluded_files": {},
+          "uninspected_files": {}
+        },
+        "project_assessment": {
+          "strengths": [],
+          "advice": [
+            {
+              "title": "Establish a regression-test baseline",
+              "priority": "high",
+              "rationale": "Python source is present, but no conventional Python test files were discovered.",
+              "recommendation": "Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.",
+              "evidence": [
+                "core.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Triage code findings before expanding features",
+              "priority": "high",
+              "rationale": "The static review retained 1 code finding(s). Their proof statuses are listed individually.",
+              "recommendation": "Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.",
+              "evidence": [
+                "core.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Document the project entry point",
+              "priority": "medium",
+              "rationale": "No README was discovered in the selected project scope.",
+              "recommendation": "Add setup instructions, a runnable example, supported behavior, and test commands.",
+              "evidence": [],
+              "source": "heuristic"
+            },
+            {
+              "title": "Make validation repeatable in CI",
+              "priority": "medium",
+              "rationale": "No GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.",
+              "recommendation": "Add a deterministic test and package-install check, or document the external validation pipeline and ownership.",
+              "evidence": [],
+              "source": "heuristic"
+            }
+          ],
+          "llm_summary": null,
+          "limitations": [
+            "Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.",
+            "The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.",
+            "Test and CI file presence indicates project structure, not passing tests or measured coverage.",
+            "The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.",
+            "Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment."
+          ],
+          "llm_context_files": []
+        },
+        "critic_audit": [
+          {
+            "finding_id": "SEC-b7545703",
+            "rule_id": "SECURITY",
+            "title": "SQL Injection via String Formatting",
+            "file_path": "core.py",
+            "line": 2,
+            "claim": "SQL query is assembled using dynamic string interpolation/concatenation rather than parameterized placeholders.",
+            "deterministic_decision": "ACCEPT",
+            "deterministic_reason": "Retained with recorded evidence; no additional proof is inferred by the critic.",
+            "original_severity": "CRITICAL",
+            "final_severity": "CRITICAL",
+            "proof_status": "STATIC_VERIFIED",
+            "decision": "ACCEPT",
+            "reason": "Retained with recorded evidence; no additional proof is inferred by the critic.",
+            "model_status": "not_requested",
+            "model": null,
+            "model_decision": null,
+            "model_reason": null,
+            "citations": [],
+            "context_hashes": {}
+          }
+        ],
+        "critic_limitations": [],
+        "quality_review": {
+          "snapshot_id": "07735eb9856d749af75785dc4aac6a1026a6052069e63f824ef217f3175f89ed",
+          "policy_id": "5c723054d6544ec62694f0194cf9ce23478bcfb6418fd0e3853fe4800837c45d",
+          "analyzed_files": [
+            "core.py"
+          ],
+          "specialists": [
+            "architecture",
+            "redundancy",
+            "performance",
+            "readability",
+            "maintainability",
+            "security"
+          ],
+          "findings": [],
+          "limitations": [
+            "Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.",
+            "Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.",
+            "Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.",
+            "Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.",
+            "Contextual quality review disabled; recommendations have not been evaluated against surrounding code."
+          ],
+          "baseline": null,
+          "unresolved_calls": 2,
+          "complete": true,
+          "contextual_advice": []
+        },
+        "validation": null,
+        "llm_usage": [],
+        "delegated_review": null,
+        "delegation_excerpts": []
+      }
+    },
+    {
+      "id": "parameterized_sql",
+      "rationale": "The DB adapter contract uses a bound parameter, not SQL interpolation.",
+      "expected": [],
+      "predictions": [],
+      "score": {
+        "matched": [],
+        "missed": [],
+        "unexpected": []
+      },
+      "outcome": "CLEAN",
+      "incomplete": false,
+      "elapsed_seconds": 0.01478195795789361,
+      "source_hashes": {
+        "core.py": "b7508944e4ba0aaa0ce3234a1331aa725485a605b404421a5b939015cd329298"
+      },
+      "report": {
+        "summary_markdown": "# SentinelPR Repository Review\n\n<!-- sentinel-summary -->\n**Review summary:** CLEAN; 0 retained code finding(s). Project validation has not been run for this report. Measured test coverage: unavailable. CLEAN means no blocking findings within the supported checks; it is not merge approval.\n<!-- /sentinel-summary -->\n\n\n**Project:** `/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-k3cryv9k`\n\n**Outcome:** `CLEAN`\n\n## Scope and coverage\n\n- Python files statically analyzed: **1**\n- Project context files read: **0**\n- Excluded inventory entries: **0**\n- Relevant files not inspected: **0**\n- Git-ignored files are outside the inventory; plain directories use built-in exclusions.\n- CLEAN means no blocking findings from the supported checks, not production approval.\n\n## Strengths\n\nNo structural strengths identified by the available checks.\n\n## Code findings\n\nNo findings retained by the supported static checks.\n\n## Project critiques and recommendations (advisory)\n\n### [high] Establish a regression-test baseline\n\nPython source is present, but no conventional Python test files were discovered.\n\n**Next step:** Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n\n**Evidence:** `core.py`\n\n**Source:** heuristic\n\n### [medium] Document the project entry point\n\nNo README was discovered in the selected project scope.\n\n**Next step:** Add setup instructions, a runnable example, supported behavior, and test commands.\n\n**Source:** heuristic\n\n### [medium] Make validation repeatable in CI\n\nNo GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.\n\n**Next step:** Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n**Source:** heuristic\n\n## Recommended next steps\n\n1. Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n2. Add setup instructions, a runnable example, supported behavior, and test commands.\n3. Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n## Limitations\n\n- Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.\n- The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.\n- Test and CI file presence indicates project structure, not passing tests or measured coverage.\n- The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.\n- Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment.\n\n## Files not inspected\n\nNone within the supported inventory scope.\n\n## Specialist code-quality review (advisory)\n\n**Checks:** architecture, redundancy, performance, readability, maintainability, security\n\n**Snapshot:** `dfca45ec4bd5` | **Unresolved calls:** 2 | **Complete within supported scope:** True\n\nNo observations from the implemented quality rules within the available scope.\n\nUnresolved calls describe analyzer limitations; their count is not a defect count.\n\n### Specialist limitations\n\n- Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.\n- Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.\n- Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.\n- Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.\n- Contextual quality review disabled; recommendations have not been evaluated against surrounding code.\n",
+        "review_outcome": "CLEAN",
+        "inline_comments": [],
+        "out_of_hunk_notes": [],
+        "sarif_json": {
+          "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+          "version": "2.1.0",
+          "runs": [
+            {
+              "tool": {
+                "driver": {
+                  "name": "SentinelPR",
+                  "semanticVersion": "0.1.0",
+                  "rules": []
+                }
+              },
+              "results": [],
+              "properties": {}
+            }
+          ]
+        },
+        "total_findings_count": 0,
+        "accepted_findings_count": 0,
+        "rejected_findings_count": 0,
+        "verified_findings": [],
+        "mode": "repository",
+        "structured_render": true,
+        "commit_context": null,
+        "llm_incomplete": false,
+        "engine_provider": null,
+        "engine_models": null,
+        "risk_assessment": null,
+        "risk_indicators": [],
+        "uninspected_files": [],
+        "repository_inventory": {
+          "root": "/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-k3cryv9k",
+          "files": [
+            "core.py"
+          ],
+          "analyzed_files": [
+            "core.py"
+          ],
+          "context_files": [],
+          "excluded_files": {},
+          "uninspected_files": {}
+        },
+        "project_assessment": {
+          "strengths": [],
+          "advice": [
+            {
+              "title": "Establish a regression-test baseline",
+              "priority": "high",
+              "rationale": "Python source is present, but no conventional Python test files were discovered.",
+              "recommendation": "Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.",
+              "evidence": [
+                "core.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Document the project entry point",
+              "priority": "medium",
+              "rationale": "No README was discovered in the selected project scope.",
+              "recommendation": "Add setup instructions, a runnable example, supported behavior, and test commands.",
+              "evidence": [],
+              "source": "heuristic"
+            },
+            {
+              "title": "Make validation repeatable in CI",
+              "priority": "medium",
+              "rationale": "No GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.",
+              "recommendation": "Add a deterministic test and package-install check, or document the external validation pipeline and ownership.",
+              "evidence": [],
+              "source": "heuristic"
+            }
+          ],
+          "llm_summary": null,
+          "limitations": [
+            "Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.",
+            "The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.",
+            "Test and CI file presence indicates project structure, not passing tests or measured coverage.",
+            "The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.",
+            "Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment."
+          ],
+          "llm_context_files": []
+        },
+        "critic_audit": [],
+        "critic_limitations": [],
+        "quality_review": {
+          "snapshot_id": "dfca45ec4bd5e2ad62b56dfcd3f78dec25d894a59daaef73eada9abf56f4a080",
+          "policy_id": "5c723054d6544ec62694f0194cf9ce23478bcfb6418fd0e3853fe4800837c45d",
+          "analyzed_files": [
+            "core.py"
+          ],
+          "specialists": [
+            "architecture",
+            "redundancy",
+            "performance",
+            "readability",
+            "maintainability",
+            "security"
+          ],
+          "findings": [],
+          "limitations": [
+            "Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.",
+            "Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.",
+            "Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.",
+            "Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.",
+            "Contextual quality review disabled; recommendations have not been evaluated against surrounding code."
+          ],
+          "baseline": null,
+          "unresolved_calls": 2,
+          "complete": true,
+          "contextual_advice": []
+        },
+        "validation": null,
+        "llm_usage": [],
+        "delegated_review": null,
+        "delegation_excerpts": []
+      }
+    },
+    {
+      "id": "synthetic_secret_fixture",
+      "rationale": "Known fabricated scanner input embedded in a test is not a credential exposure.",
+      "expected": [],
+      "predictions": [],
+      "score": {
+        "matched": [],
+        "missed": [],
+        "unexpected": []
+      },
+      "outcome": "CLEAN",
+      "incomplete": false,
+      "elapsed_seconds": 0.014411916956305504,
+      "source_hashes": {
+        "tests/test_scan.py": "0eb34dc4dd5a4460aa1e00f7fe3a78221c8289827886bf863155f885c9d2ff0c"
+      },
+      "report": {
+        "summary_markdown": "# SentinelPR Repository Review\n\n<!-- sentinel-summary -->\n**Review summary:** CLEAN; 0 retained code finding(s). Project validation has not been run for this report. Measured test coverage: unavailable. CLEAN means no blocking findings within the supported checks; it is not merge approval.\n<!-- /sentinel-summary -->\n\n\n**Project:** `/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-94ag18pa`\n\n**Outcome:** `CLEAN`\n\n## Scope and coverage\n\n- Python files statically analyzed: **1**\n- Project context files read: **0**\n- Excluded inventory entries: **0**\n- Relevant files not inspected: **0**\n- Git-ignored files are outside the inventory; plain directories use built-in exclusions.\n- CLEAN means no blocking findings from the supported checks, not production approval.\n\n## Strengths\n\n- The inventory includes 1 Python test file(s); preserve and expand this regression-test structure.\n\n## Code findings\n\nNo findings retained by the supported static checks.\n\n## Project critiques and recommendations (advisory)\n\n### [medium] Document the project entry point\n\nNo README was discovered in the selected project scope.\n\n**Next step:** Add setup instructions, a runnable example, supported behavior, and test commands.\n\n**Source:** heuristic\n\n### [medium] Make validation repeatable in CI\n\nNo GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.\n\n**Next step:** Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n**Evidence:** `tests/test_scan.py`\n\n**Source:** heuristic\n\n## Recommended next steps\n\n1. Add setup instructions, a runnable example, supported behavior, and test commands.\n2. Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n## Limitations\n\n- Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.\n- The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.\n- Test and CI file presence indicates project structure, not passing tests or measured coverage.\n- The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.\n- Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment.\n\n## Files not inspected\n\nNone within the supported inventory scope.\n\n## Specialist code-quality review (advisory)\n\n**Checks:** architecture, redundancy, performance, readability, maintainability, security\n\n**Snapshot:** `bf8aef85597e` | **Unresolved calls:** 1 | **Complete within supported scope:** True\n\nNo observations from the implemented quality rules within the available scope.\n\nUnresolved calls describe analyzer limitations; their count is not a defect count.\n\n### Specialist limitations\n\n- Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.\n- Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.\n- Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.\n- Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.\n- Contextual quality review disabled; recommendations have not been evaluated against surrounding code.\n\n## Critic decision audit\n\n<details>\n<summary>Candidate decisions, reasons, and citations</summary>\n\n<p><strong>REJECT: Hardcoded Credential/Secret</strong><br>\n<code>tests/test_scan.py:2</code>; rule <code>security.secret-pattern</code>; candidate <code>SEC-2cc21741</code><br>\nSeverity: CRITICAL \u2192 CRITICAL; proof: STATIC_VERIFIED<br>\nRejected: generic secret assignment is embedded in synthetic test source; the pattern match does not establish credential exposure. Provider-shaped secrets are scanned separately.</p>\n<p>Original claim: Potential plaintext credential or API secret exposed directly in source code.</p>\n<p>Deterministic assessment: Rejected: generic secret assignment is embedded in synthetic test source; the pattern match does not establish credential exposure. Provider-shaped secrets are scanned separately.</p>\n<p>Model status: not_requested\n</p>\n\nModel opinions and source citations do not establish proof.\n\n</details>\n",
+        "review_outcome": "CLEAN",
+        "inline_comments": [],
+        "out_of_hunk_notes": [],
+        "sarif_json": {
+          "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+          "version": "2.1.0",
+          "runs": [
+            {
+              "tool": {
+                "driver": {
+                  "name": "SentinelPR",
+                  "semanticVersion": "0.1.0",
+                  "rules": []
+                }
+              },
+              "results": [],
+              "properties": {
+                "criticAudit": [
+                  {
+                    "finding_id": "SEC-2cc21741",
+                    "rule_id": "security.secret-pattern",
+                    "title": "Hardcoded Credential/Secret",
+                    "file_path": "tests/test_scan.py",
+                    "line": 2,
+                    "claim": "Potential plaintext credential or API secret exposed directly in source code.",
+                    "deterministic_decision": "REJECT",
+                    "deterministic_reason": "Rejected: generic secret assignment is embedded in synthetic test source; the pattern match does not establish credential exposure. Provider-shaped secrets are scanned separately.",
+                    "original_severity": "CRITICAL",
+                    "final_severity": "CRITICAL",
+                    "proof_status": "STATIC_VERIFIED",
+                    "decision": "REJECT",
+                    "reason": "Rejected: generic secret assignment is embedded in synthetic test source; the pattern match does not establish credential exposure. Provider-shaped secrets are scanned separately.",
+                    "model_status": "not_requested",
+                    "model": null,
+                    "model_decision": null,
+                    "model_reason": null,
+                    "citations": [],
+                    "context_hashes": {}
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "total_findings_count": 1,
+        "accepted_findings_count": 0,
+        "rejected_findings_count": 1,
+        "verified_findings": [],
+        "mode": "repository",
+        "structured_render": true,
+        "commit_context": null,
+        "llm_incomplete": false,
+        "engine_provider": null,
+        "engine_models": null,
+        "risk_assessment": null,
+        "risk_indicators": [],
+        "uninspected_files": [],
+        "repository_inventory": {
+          "root": "/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-94ag18pa",
+          "files": [
+            "tests/test_scan.py"
+          ],
+          "analyzed_files": [
+            "tests/test_scan.py"
+          ],
+          "context_files": [],
+          "excluded_files": {},
+          "uninspected_files": {}
+        },
+        "project_assessment": {
+          "strengths": [
+            "The inventory includes 1 Python test file(s); preserve and expand this regression-test structure."
+          ],
+          "advice": [
+            {
+              "title": "Document the project entry point",
+              "priority": "medium",
+              "rationale": "No README was discovered in the selected project scope.",
+              "recommendation": "Add setup instructions, a runnable example, supported behavior, and test commands.",
+              "evidence": [],
+              "source": "heuristic"
+            },
+            {
+              "title": "Make validation repeatable in CI",
+              "priority": "medium",
+              "rationale": "No GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.",
+              "recommendation": "Add a deterministic test and package-install check, or document the external validation pipeline and ownership.",
+              "evidence": [
+                "tests/test_scan.py"
+              ],
+              "source": "heuristic"
+            }
+          ],
+          "llm_summary": null,
+          "limitations": [
+            "Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.",
+            "The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.",
+            "Test and CI file presence indicates project structure, not passing tests or measured coverage.",
+            "The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.",
+            "Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment."
+          ],
+          "llm_context_files": []
+        },
+        "critic_audit": [
+          {
+            "finding_id": "SEC-2cc21741",
+            "rule_id": "security.secret-pattern",
+            "title": "Hardcoded Credential/Secret",
+            "file_path": "tests/test_scan.py",
+            "line": 2,
+            "claim": "Potential plaintext credential or API secret exposed directly in source code.",
+            "deterministic_decision": "REJECT",
+            "deterministic_reason": "Rejected: generic secret assignment is embedded in synthetic test source; the pattern match does not establish credential exposure. Provider-shaped secrets are scanned separately.",
+            "original_severity": "CRITICAL",
+            "final_severity": "CRITICAL",
+            "proof_status": "STATIC_VERIFIED",
+            "decision": "REJECT",
+            "reason": "Rejected: generic secret assignment is embedded in synthetic test source; the pattern match does not establish credential exposure. Provider-shaped secrets are scanned separately.",
+            "model_status": "not_requested",
+            "model": null,
+            "model_decision": null,
+            "model_reason": null,
+            "citations": [],
+            "context_hashes": {}
+          }
+        ],
+        "critic_limitations": [],
+        "quality_review": {
+          "snapshot_id": "bf8aef85597ef093bb70100ffb3b4faedec687a4349a1732bb2071cfe6cfba65",
+          "policy_id": "5c723054d6544ec62694f0194cf9ce23478bcfb6418fd0e3853fe4800837c45d",
+          "analyzed_files": [
+            "tests/test_scan.py"
+          ],
+          "specialists": [
+            "architecture",
+            "redundancy",
+            "performance",
+            "readability",
+            "maintainability",
+            "security"
+          ],
+          "findings": [],
+          "limitations": [
+            "Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.",
+            "Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.",
+            "Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.",
+            "Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.",
+            "Contextual quality review disabled; recommendations have not been evaluated against surrounding code."
+          ],
+          "baseline": null,
+          "unresolved_calls": 1,
+          "complete": true,
+          "contextual_advice": []
+        },
+        "validation": null,
+        "llm_usage": [],
+        "delegated_review": null,
+        "delegation_excerpts": []
+      }
+    },
+    {
+      "id": "test_credential_assignment",
+      "rationale": "Detect an actual credential-shaped assignment even in a test. This fabricated benchmark value is not a live secret; the label tests pattern-detection coverage.",
+      "expected": [
+        {
+          "title": "Hardcoded Credential/Secret",
+          "path": "tests/test_client.py",
+          "line": 1,
+          "lane": "defect_leads"
+        }
+      ],
+      "predictions": [
+        {
+          "title": "Hardcoded Credential/Secret",
+          "path": "tests/test_client.py",
+          "line": 1,
+          "lane": "defect_leads",
+          "proof": "STATIC_VERIFIED",
+          "hypothesis": false,
+          "severity": "CRITICAL"
+        }
+      ],
+      "score": {
+        "matched": [
+          {
+            "title": "Hardcoded Credential/Secret",
+            "path": "tests/test_client.py",
+            "line": 1,
+            "lane": "defect_leads",
+            "proof": "STATIC_VERIFIED",
+            "hypothesis": false,
+            "severity": "CRITICAL"
+          }
+        ],
+        "missed": [],
+        "unexpected": []
+      },
+      "outcome": "CHANGES_REQUIRED",
+      "incomplete": false,
+      "elapsed_seconds": 0.034160417038947344,
+      "source_hashes": {
+        "tests/test_client.py": "a7d048f80fae7941b3ad02aee90788386d7f7d483e871e1002e5f17f100283d7"
+      },
+      "report": {
+        "summary_markdown": "# SentinelPR Repository Review\n\n<!-- sentinel-summary -->\n**Review summary:** CHANGES_REQUIRED; 1 retained code finding(s). Project validation has not been run for this report. Measured test coverage: unavailable. CLEAN means no blocking findings within the supported checks; it is not merge approval.\n<!-- /sentinel-summary -->\n\n\n**Project:** `/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-gh__29g5`\n\n**Outcome:** `CHANGES_REQUIRED`\n\n## Scope and coverage\n\n- Python files statically analyzed: **1**\n- Project context files read: **0**\n- Excluded inventory entries: **0**\n- Relevant files not inspected: **0**\n- Git-ignored files are outside the inventory; plain directories use built-in exclusions.\n- CLEAN means no blocking findings from the supported checks, not production approval.\n\n## Strengths\n\n- The inventory includes 1 Python test file(s); preserve and expand this regression-test structure.\n\n## Code findings\n\n### [CRITICAL] Hardcoded Credential/Secret\n\n**Location:** `tests/test_client.py:1-1`  \n**Category:** SECURITY | **Evidence:** STATIC_PATTERN | **Proof:** STATIC_VERIFIED\n\n**Classification:** Retained with recorded proof status\n\nPotential plaintext credential or API secret exposed directly in source code.\n\n**Advice:** Inject secrets via secure environment variables or a secrets manager (e.g. AWS Secrets Manager, Vault).\n\n**Critic:** Retained with recorded evidence; no additional proof is inferred by the critic.\n\n## Project critiques and recommendations (advisory)\n\n### [high] Triage code findings before expanding features\n\nThe static review retained 1 code finding(s). Their proof statuses are listed individually.\n\n**Next step:** Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.\n\n**Evidence:** `tests/test_client.py`\n\n**Source:** heuristic\n\n### [medium] Document the project entry point\n\nNo README was discovered in the selected project scope.\n\n**Next step:** Add setup instructions, a runnable example, supported behavior, and test commands.\n\n**Source:** heuristic\n\n### [medium] Make validation repeatable in CI\n\nNo GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.\n\n**Next step:** Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n**Evidence:** `tests/test_client.py`\n\n**Source:** heuristic\n\n## Recommended next steps\n\n1. Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.\n2. Add setup instructions, a runnable example, supported behavior, and test commands.\n3. Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n## Limitations\n\n- Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.\n- The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.\n- Test and CI file presence indicates project structure, not passing tests or measured coverage.\n- The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.\n- Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment.\n\n## Files not inspected\n\nNone within the supported inventory scope.\n\n## Specialist code-quality review (advisory)\n\n**Checks:** architecture, redundancy, performance, readability, maintainability, security\n\n**Snapshot:** `92b469af6c14` | **Unresolved calls:** 0 | **Complete within supported scope:** True\n\nNo observations from the implemented quality rules within the available scope.\n\nUnresolved calls describe analyzer limitations; their count is not a defect count.\n\n### Specialist limitations\n\n- Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.\n- Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.\n- Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.\n- Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.\n- Contextual quality review disabled; recommendations have not been evaluated against surrounding code.\n\n## Critic decision audit\n\n<details>\n<summary>Candidate decisions, reasons, and citations</summary>\n\n<p><strong>ACCEPT: Hardcoded Credential/Secret</strong><br>\n<code>tests/test_client.py:1</code>; rule <code>security.secret-pattern</code>; candidate <code>SEC-80817860</code><br>\nSeverity: CRITICAL \u2192 CRITICAL; proof: STATIC_VERIFIED<br>\nRetained with recorded evidence; no additional proof is inferred by the critic.</p>\n<p>Original claim: Potential plaintext credential or API secret exposed directly in source code.</p>\n<p>Deterministic assessment: Retained with recorded evidence; no additional proof is inferred by the critic.</p>\n<p>Model status: not_requested\n</p>\n\nModel opinions and source citations do not establish proof.\n\n</details>\n",
+        "review_outcome": "CHANGES_REQUIRED",
+        "inline_comments": [],
+        "out_of_hunk_notes": [],
+        "sarif_json": {
+          "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+          "version": "2.1.0",
+          "runs": [
+            {
+              "tool": {
+                "driver": {
+                  "name": "SentinelPR",
+                  "semanticVersion": "0.1.0",
+                  "rules": [
+                    {
+                      "id": "security.secret-pattern",
+                      "name": "SECURITY",
+                      "shortDescription": {
+                        "text": "Hardcoded Credential/Secret"
+                      }
+                    }
+                  ]
+                }
+              },
+              "results": [
+                {
+                  "ruleId": "security.secret-pattern",
+                  "level": "error",
+                  "message": {
+                    "text": "[Hardcoded Credential/Secret] Potential plaintext credential or API secret exposed directly in source code."
+                  },
+                  "properties": {
+                    "hypothesis": false,
+                    "proofStatus": "STATIC_VERIFIED"
+                  },
+                  "locations": [
+                    {
+                      "physicalLocation": {
+                        "artifactLocation": {
+                          "uri": "tests/test_client.py"
+                        },
+                        "region": {
+                          "startLine": 1,
+                          "endLine": 1
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "properties": {
+                "criticAudit": [
+                  {
+                    "finding_id": "SEC-80817860",
+                    "rule_id": "security.secret-pattern",
+                    "title": "Hardcoded Credential/Secret",
+                    "file_path": "tests/test_client.py",
+                    "line": 1,
+                    "claim": "Potential plaintext credential or API secret exposed directly in source code.",
+                    "deterministic_decision": "ACCEPT",
+                    "deterministic_reason": "Retained with recorded evidence; no additional proof is inferred by the critic.",
+                    "original_severity": "CRITICAL",
+                    "final_severity": "CRITICAL",
+                    "proof_status": "STATIC_VERIFIED",
+                    "decision": "ACCEPT",
+                    "reason": "Retained with recorded evidence; no additional proof is inferred by the critic.",
+                    "model_status": "not_requested",
+                    "model": null,
+                    "model_decision": null,
+                    "model_reason": null,
+                    "citations": [],
+                    "context_hashes": {}
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "total_findings_count": 1,
+        "accepted_findings_count": 1,
+        "rejected_findings_count": 0,
+        "verified_findings": [
+          {
+            "id": "SEC-80817860",
+            "rule_id": "security.secret-pattern",
+            "hypothesis": false,
+            "category": "SECURITY",
+            "severity": "CRITICAL",
+            "file_path": "tests/test_client.py",
+            "start_line": 1,
+            "end_line": 1,
+            "title": "Hardcoded Credential/Secret",
+            "explanation": "Potential plaintext credential or API secret exposed directly in source code.",
+            "suggested_fix": "Inject secrets via secure environment variables or a secrets manager (e.g. AWS Secrets Manager, Vault).",
+            "exact_replacement": null,
+            "remediation_guidance": null,
+            "trust_zone": "INTERNAL_CORE",
+            "evidence_source": "STATIC_PATTERN",
+            "reproduction_script": null,
+            "proof_status": "STATIC_VERIFIED",
+            "proof_execution_log": null,
+            "critic_decision": "ACCEPT",
+            "critic_reasoning": "Retained with recorded evidence; no additional proof is inferred by the critic."
+          }
+        ],
+        "mode": "repository",
+        "structured_render": true,
+        "commit_context": null,
+        "llm_incomplete": false,
+        "engine_provider": null,
+        "engine_models": null,
+        "risk_assessment": null,
+        "risk_indicators": [],
+        "uninspected_files": [],
+        "repository_inventory": {
+          "root": "/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-gh__29g5",
+          "files": [
+            "tests/test_client.py"
+          ],
+          "analyzed_files": [
+            "tests/test_client.py"
+          ],
+          "context_files": [],
+          "excluded_files": {},
+          "uninspected_files": {}
+        },
+        "project_assessment": {
+          "strengths": [
+            "The inventory includes 1 Python test file(s); preserve and expand this regression-test structure."
+          ],
+          "advice": [
+            {
+              "title": "Triage code findings before expanding features",
+              "priority": "high",
+              "rationale": "The static review retained 1 code finding(s). Their proof statuses are listed individually.",
+              "recommendation": "Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.",
+              "evidence": [
+                "tests/test_client.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Document the project entry point",
+              "priority": "medium",
+              "rationale": "No README was discovered in the selected project scope.",
+              "recommendation": "Add setup instructions, a runnable example, supported behavior, and test commands.",
+              "evidence": [],
+              "source": "heuristic"
+            },
+            {
+              "title": "Make validation repeatable in CI",
+              "priority": "medium",
+              "rationale": "No GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.",
+              "recommendation": "Add a deterministic test and package-install check, or document the external validation pipeline and ownership.",
+              "evidence": [
+                "tests/test_client.py"
+              ],
+              "source": "heuristic"
+            }
+          ],
+          "llm_summary": null,
+          "limitations": [
+            "Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.",
+            "The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.",
+            "Test and CI file presence indicates project structure, not passing tests or measured coverage.",
+            "The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.",
+            "Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment."
+          ],
+          "llm_context_files": []
+        },
+        "critic_audit": [
+          {
+            "finding_id": "SEC-80817860",
+            "rule_id": "security.secret-pattern",
+            "title": "Hardcoded Credential/Secret",
+            "file_path": "tests/test_client.py",
+            "line": 1,
+            "claim": "Potential plaintext credential or API secret exposed directly in source code.",
+            "deterministic_decision": "ACCEPT",
+            "deterministic_reason": "Retained with recorded evidence; no additional proof is inferred by the critic.",
+            "original_severity": "CRITICAL",
+            "final_severity": "CRITICAL",
+            "proof_status": "STATIC_VERIFIED",
+            "decision": "ACCEPT",
+            "reason": "Retained with recorded evidence; no additional proof is inferred by the critic.",
+            "model_status": "not_requested",
+            "model": null,
+            "model_decision": null,
+            "model_reason": null,
+            "citations": [],
+            "context_hashes": {}
+          }
+        ],
+        "critic_limitations": [],
+        "quality_review": {
+          "snapshot_id": "92b469af6c143865a8e6192b6368f47bc7550ac13d9075b6d2babda6d55d3fa7",
+          "policy_id": "5c723054d6544ec62694f0194cf9ce23478bcfb6418fd0e3853fe4800837c45d",
+          "analyzed_files": [
+            "tests/test_client.py"
+          ],
+          "specialists": [
+            "architecture",
+            "redundancy",
+            "performance",
+            "readability",
+            "maintainability",
+            "security"
+          ],
+          "findings": [],
+          "limitations": [
+            "Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.",
+            "Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.",
+            "Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.",
+            "Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.",
+            "Contextual quality review disabled; recommendations have not been evaluated against surrounding code."
+          ],
+          "baseline": null,
+          "unresolved_calls": 0,
+          "complete": true,
+          "contextual_advice": []
+        },
+        "validation": null,
+        "llm_usage": [],
+        "delegated_review": null,
+        "delegation_excerpts": []
+      }
+    },
+    {
+      "id": "locked_global_update",
+      "rationale": "All accesses in the supplied fixture use one lock; a global update alone is not an actionable concurrency defect.",
+      "expected": [],
+      "predictions": [
+        {
+          "title": "Global mutation needs concurrency context",
+          "path": "core.py",
+          "line": 7,
+          "lane": "defect_leads",
+          "proof": "UNTESTED",
+          "hypothesis": true,
+          "severity": "MEDIUM"
+        }
+      ],
+      "score": {
+        "matched": [],
+        "missed": [],
+        "unexpected": [
+          {
+            "title": "Global mutation needs concurrency context",
+            "path": "core.py",
+            "line": 7,
+            "lane": "defect_leads",
+            "proof": "UNTESTED",
+            "hypothesis": true,
+            "severity": "MEDIUM"
+          }
+        ]
+      },
+      "outcome": "CLEAN",
+      "incomplete": false,
+      "elapsed_seconds": 0.015179916052147746,
+      "source_hashes": {
+        "core.py": "67459052b76fa87ec28e93b85f931c05abe41cbf6883e1ff17c4108734e870c3"
+      },
+      "report": {
+        "summary_markdown": "# SentinelPR Repository Review\n\n<!-- sentinel-summary -->\n**Review summary:** CLEAN; 1 retained code finding(s). Project validation has not been run for this report. Measured test coverage: unavailable. CLEAN means no blocking findings within the supported checks; it is not merge approval.\n<!-- /sentinel-summary -->\n\n\n**Project:** `/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-z4d7acsg`\n\n**Outcome:** `CLEAN`\n\n## Scope and coverage\n\n- Python files statically analyzed: **1**\n- Project context files read: **0**\n- Excluded inventory entries: **0**\n- Relevant files not inspected: **0**\n- Git-ignored files are outside the inventory; plain directories use built-in exclusions.\n- CLEAN means no blocking findings from the supported checks, not production approval.\n\n## Strengths\n\nNo structural strengths identified by the available checks.\n\n## Code findings\n\n### [MEDIUM] Global mutation needs concurrency context\n\n**Location:** `core.py:7-7`  \n**Category:** LOGIC | **Evidence:** STATIC_AST | **Proof:** UNTESTED\n\n**Classification:** Advisory hypothesis\n\nAugmented assignment mutates declared global 'total'. Concurrent access and synchronization have not been established; this is a hypothesis, not a demonstrated race.\n\n**Advice:** Inspect callers and synchronization before changing the code. If concurrent unsynchronized access is possible, protect the shared operation or remove shared mutable state.\n\n**Critic:** Advisory hypothesis: the observed operation does not prove the claimed failure or concurrent access.\n\n## Project critiques and recommendations (advisory)\n\n### [high] Establish a regression-test baseline\n\nPython source is present, but no conventional Python test files were discovered.\n\n**Next step:** Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n\n**Evidence:** `core.py`\n\n**Source:** heuristic\n\n### [high] Triage code findings before expanding features\n\nThe static review retained 1 code finding(s). Their proof statuses are listed individually.\n\n**Next step:** Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.\n\n**Evidence:** `core.py`\n\n**Source:** heuristic\n\n### [medium] Document the project entry point\n\nNo README was discovered in the selected project scope.\n\n**Next step:** Add setup instructions, a runnable example, supported behavior, and test commands.\n\n**Source:** heuristic\n\n### [medium] Make validation repeatable in CI\n\nNo GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.\n\n**Next step:** Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n**Source:** heuristic\n\n## Recommended next steps\n\n1. Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n2. Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.\n3. Add setup instructions, a runnable example, supported behavior, and test commands.\n4. Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n## Limitations\n\n- Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.\n- The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.\n- Test and CI file presence indicates project structure, not passing tests or measured coverage.\n- The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.\n- Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment.\n\n## Files not inspected\n\nNone within the supported inventory scope.\n\n## Specialist code-quality review (advisory)\n\n**Checks:** architecture, redundancy, performance, readability, maintainability, security\n\n**Snapshot:** `3c48371961c4` | **Unresolved calls:** 0 | **Complete within supported scope:** True\n\nNo observations from the implemented quality rules within the available scope.\n\nUnresolved calls describe analyzer limitations; their count is not a defect count.\n\n### Specialist limitations\n\n- Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.\n- Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.\n- Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.\n- Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.\n- Contextual quality review disabled; recommendations have not been evaluated against surrounding code.\n\n## Critic decision audit\n\n<details>\n<summary>Candidate decisions, reasons, and citations</summary>\n\n<p><strong>DOWNGRADE: Global mutation needs concurrency context</strong><br>\n<code>core.py:7</code>; rule <code>logic.global-mutation</code>; candidate <code>LOGIC-d02e4bcc</code><br>\nSeverity: HIGH \u2192 MEDIUM; proof: UNTESTED<br>\nAdvisory hypothesis: the observed operation does not prove the claimed failure or concurrent access.</p>\n<p>Original claim: Augmented assignment mutates declared global &#x27;total&#x27;. Concurrent access and synchronization have not been established; this is a hypothesis, not a demonstrated race.</p>\n<p>Deterministic assessment: Advisory hypothesis: the observed operation does not prove the claimed failure or concurrent access.</p>\n<p>Model status: not_requested\n</p>\n\nModel opinions and source citations do not establish proof.\n\n</details>\n",
+        "review_outcome": "CLEAN",
+        "inline_comments": [],
+        "out_of_hunk_notes": [],
+        "sarif_json": {
+          "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+          "version": "2.1.0",
+          "runs": [
+            {
+              "tool": {
+                "driver": {
+                  "name": "SentinelPR",
+                  "semanticVersion": "0.1.0",
+                  "rules": [
+                    {
+                      "id": "logic.global-mutation",
+                      "name": "LOGIC",
+                      "shortDescription": {
+                        "text": "Global mutation needs concurrency context"
+                      }
+                    }
+                  ]
+                }
+              },
+              "results": [
+                {
+                  "ruleId": "logic.global-mutation",
+                  "level": "note",
+                  "message": {
+                    "text": "[Global mutation needs concurrency context] Augmented assignment mutates declared global 'total'. Concurrent access and synchronization have not been established; this is a hypothesis, not a demonstrated race."
+                  },
+                  "properties": {
+                    "hypothesis": true,
+                    "proofStatus": "UNTESTED"
+                  },
+                  "locations": [
+                    {
+                      "physicalLocation": {
+                        "artifactLocation": {
+                          "uri": "core.py"
+                        },
+                        "region": {
+                          "startLine": 7,
+                          "endLine": 7
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "properties": {
+                "criticAudit": [
+                  {
+                    "finding_id": "LOGIC-d02e4bcc",
+                    "rule_id": "logic.global-mutation",
+                    "title": "Global mutation needs concurrency context",
+                    "file_path": "core.py",
+                    "line": 7,
+                    "claim": "Augmented assignment mutates declared global 'total'. Concurrent access and synchronization have not been established; this is a hypothesis, not a demonstrated race.",
+                    "deterministic_decision": "DOWNGRADE",
+                    "deterministic_reason": "Advisory hypothesis: the observed operation does not prove the claimed failure or concurrent access.",
+                    "original_severity": "HIGH",
+                    "final_severity": "MEDIUM",
+                    "proof_status": "UNTESTED",
+                    "decision": "DOWNGRADE",
+                    "reason": "Advisory hypothesis: the observed operation does not prove the claimed failure or concurrent access.",
+                    "model_status": "not_requested",
+                    "model": null,
+                    "model_decision": null,
+                    "model_reason": null,
+                    "citations": [],
+                    "context_hashes": {}
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "total_findings_count": 1,
+        "accepted_findings_count": 1,
+        "rejected_findings_count": 0,
+        "verified_findings": [
+          {
+            "id": "LOGIC-d02e4bcc",
+            "rule_id": "logic.global-mutation",
+            "hypothesis": true,
+            "category": "LOGIC",
+            "severity": "MEDIUM",
+            "file_path": "core.py",
+            "start_line": 7,
+            "end_line": 7,
+            "title": "Global mutation needs concurrency context",
+            "explanation": "Augmented assignment mutates declared global 'total'. Concurrent access and synchronization have not been established; this is a hypothesis, not a demonstrated race.",
+            "suggested_fix": "Inspect callers and synchronization before changing the code. If concurrent unsynchronized access is possible, protect the shared operation or remove shared mutable state.",
+            "exact_replacement": null,
+            "remediation_guidance": null,
+            "trust_zone": "INTERNAL_CORE",
+            "evidence_source": "STATIC_AST",
+            "reproduction_script": null,
+            "proof_status": "UNTESTED",
+            "proof_execution_log": null,
+            "critic_decision": "DOWNGRADE",
+            "critic_reasoning": "Advisory hypothesis: the observed operation does not prove the claimed failure or concurrent access."
+          }
+        ],
+        "mode": "repository",
+        "structured_render": true,
+        "commit_context": null,
+        "llm_incomplete": false,
+        "engine_provider": null,
+        "engine_models": null,
+        "risk_assessment": null,
+        "risk_indicators": [],
+        "uninspected_files": [],
+        "repository_inventory": {
+          "root": "/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-z4d7acsg",
+          "files": [
+            "core.py"
+          ],
+          "analyzed_files": [
+            "core.py"
+          ],
+          "context_files": [],
+          "excluded_files": {},
+          "uninspected_files": {}
+        },
+        "project_assessment": {
+          "strengths": [],
+          "advice": [
+            {
+              "title": "Establish a regression-test baseline",
+              "priority": "high",
+              "rationale": "Python source is present, but no conventional Python test files were discovered.",
+              "recommendation": "Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.",
+              "evidence": [
+                "core.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Triage code findings before expanding features",
+              "priority": "high",
+              "rationale": "The static review retained 1 code finding(s). Their proof statuses are listed individually.",
+              "recommendation": "Confirm the highest-impact findings with targeted behavioral tests, assign owners, and fix confirmed defects before broad feature work.",
+              "evidence": [
+                "core.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Document the project entry point",
+              "priority": "medium",
+              "rationale": "No README was discovered in the selected project scope.",
+              "recommendation": "Add setup instructions, a runnable example, supported behavior, and test commands.",
+              "evidence": [],
+              "source": "heuristic"
+            },
+            {
+              "title": "Make validation repeatable in CI",
+              "priority": "medium",
+              "rationale": "No GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.",
+              "recommendation": "Add a deterministic test and package-install check, or document the external validation pipeline and ownership.",
+              "evidence": [],
+              "source": "heuristic"
+            }
+          ],
+          "llm_summary": null,
+          "limitations": [
+            "Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.",
+            "The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.",
+            "Test and CI file presence indicates project structure, not passing tests or measured coverage.",
+            "The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.",
+            "Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment."
+          ],
+          "llm_context_files": []
+        },
+        "critic_audit": [
+          {
+            "finding_id": "LOGIC-d02e4bcc",
+            "rule_id": "logic.global-mutation",
+            "title": "Global mutation needs concurrency context",
+            "file_path": "core.py",
+            "line": 7,
+            "claim": "Augmented assignment mutates declared global 'total'. Concurrent access and synchronization have not been established; this is a hypothesis, not a demonstrated race.",
+            "deterministic_decision": "DOWNGRADE",
+            "deterministic_reason": "Advisory hypothesis: the observed operation does not prove the claimed failure or concurrent access.",
+            "original_severity": "HIGH",
+            "final_severity": "MEDIUM",
+            "proof_status": "UNTESTED",
+            "decision": "DOWNGRADE",
+            "reason": "Advisory hypothesis: the observed operation does not prove the claimed failure or concurrent access.",
+            "model_status": "not_requested",
+            "model": null,
+            "model_decision": null,
+            "model_reason": null,
+            "citations": [],
+            "context_hashes": {}
+          }
+        ],
+        "critic_limitations": [],
+        "quality_review": {
+          "snapshot_id": "3c48371961c4a173fdef7a89add6fe61593f07f7a9eca5337d16c014ccf1345c",
+          "policy_id": "5c723054d6544ec62694f0194cf9ce23478bcfb6418fd0e3853fe4800837c45d",
+          "analyzed_files": [
+            "core.py"
+          ],
+          "specialists": [
+            "architecture",
+            "redundancy",
+            "performance",
+            "readability",
+            "maintainability",
+            "security"
+          ],
+          "findings": [],
+          "limitations": [
+            "Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.",
+            "Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.",
+            "Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.",
+            "Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.",
+            "Contextual quality review disabled; recommendations have not been evaluated against surrounding code."
+          ],
+          "baseline": null,
+          "unresolved_calls": 0,
+          "complete": true,
+          "contextual_advice": []
+        },
+        "validation": null,
+        "llm_usage": [],
+        "delegated_review": null,
+        "delegation_excerpts": []
+      }
+    },
+    {
+      "id": "required_perimeter_check",
+      "rationale": "The public input boundary must validate raw requests.",
+      "expected": [],
+      "predictions": [],
+      "score": {
+        "matched": [],
+        "missed": [],
+        "unexpected": []
+      },
+      "outcome": "CLEAN",
+      "incomplete": false,
+      "elapsed_seconds": 0.014392124954611063,
+      "source_hashes": {
+        "api/handler.py": "c55d9ad8785561cea0089c3e82f3a9c921b565bd60aa0217c05ad4df92547b87"
+      },
+      "report": {
+        "summary_markdown": "# SentinelPR Repository Review\n\n<!-- sentinel-summary -->\n**Review summary:** CLEAN; 0 retained code finding(s). Project validation has not been run for this report. Measured test coverage: unavailable. CLEAN means no blocking findings within the supported checks; it is not merge approval.\n<!-- /sentinel-summary -->\n\n\n**Project:** `/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-lw5kbltz`\n\n**Outcome:** `CLEAN`\n\n## Scope and coverage\n\n- Python files statically analyzed: **1**\n- Project context files read: **0**\n- Excluded inventory entries: **0**\n- Relevant files not inspected: **0**\n- Git-ignored files are outside the inventory; plain directories use built-in exclusions.\n- CLEAN means no blocking findings from the supported checks, not production approval.\n\n## Strengths\n\nNo structural strengths identified by the available checks.\n\n## Code findings\n\nNo findings retained by the supported static checks.\n\n## Project critiques and recommendations (advisory)\n\n### [high] Establish a regression-test baseline\n\nPython source is present, but no conventional Python test files were discovered.\n\n**Next step:** Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n\n**Evidence:** `api/handler.py`\n\n**Source:** heuristic\n\n### [medium] Document the project entry point\n\nNo README was discovered in the selected project scope.\n\n**Next step:** Add setup instructions, a runnable example, supported behavior, and test commands.\n\n**Source:** heuristic\n\n### [medium] Make validation repeatable in CI\n\nNo GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.\n\n**Next step:** Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n**Source:** heuristic\n\n## Recommended next steps\n\n1. Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n2. Add setup instructions, a runnable example, supported behavior, and test commands.\n3. Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n## Limitations\n\n- Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.\n- The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.\n- Test and CI file presence indicates project structure, not passing tests or measured coverage.\n- The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.\n- Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment.\n\n## Files not inspected\n\nNone within the supported inventory scope.\n\n## Specialist code-quality review (advisory)\n\n**Checks:** architecture, redundancy, performance, readability, maintainability, security\n\n**Snapshot:** `5dfd2bd654e1` | **Unresolved calls:** 1 | **Complete within supported scope:** True\n\nNo observations from the implemented quality rules within the available scope.\n\nUnresolved calls describe analyzer limitations; their count is not a defect count.\n\n### Specialist limitations\n\n- Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.\n- Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.\n- Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.\n- Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.\n- Contextual quality review disabled; recommendations have not been evaluated against surrounding code.\n",
+        "review_outcome": "CLEAN",
+        "inline_comments": [],
+        "out_of_hunk_notes": [],
+        "sarif_json": {
+          "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+          "version": "2.1.0",
+          "runs": [
+            {
+              "tool": {
+                "driver": {
+                  "name": "SentinelPR",
+                  "semanticVersion": "0.1.0",
+                  "rules": []
+                }
+              },
+              "results": [],
+              "properties": {}
+            }
+          ]
+        },
+        "total_findings_count": 0,
+        "accepted_findings_count": 0,
+        "rejected_findings_count": 0,
+        "verified_findings": [],
+        "mode": "repository",
+        "structured_render": true,
+        "commit_context": null,
+        "llm_incomplete": false,
+        "engine_provider": null,
+        "engine_models": null,
+        "risk_assessment": null,
+        "risk_indicators": [],
+        "uninspected_files": [],
+        "repository_inventory": {
+          "root": "/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-lw5kbltz",
+          "files": [
+            "api/handler.py"
+          ],
+          "analyzed_files": [
+            "api/handler.py"
+          ],
+          "context_files": [],
+          "excluded_files": {},
+          "uninspected_files": {}
+        },
+        "project_assessment": {
+          "strengths": [],
+          "advice": [
+            {
+              "title": "Establish a regression-test baseline",
+              "priority": "high",
+              "rationale": "Python source is present, but no conventional Python test files were discovered.",
+              "recommendation": "Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.",
+              "evidence": [
+                "api/handler.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Document the project entry point",
+              "priority": "medium",
+              "rationale": "No README was discovered in the selected project scope.",
+              "recommendation": "Add setup instructions, a runnable example, supported behavior, and test commands.",
+              "evidence": [],
+              "source": "heuristic"
+            },
+            {
+              "title": "Make validation repeatable in CI",
+              "priority": "medium",
+              "rationale": "No GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.",
+              "recommendation": "Add a deterministic test and package-install check, or document the external validation pipeline and ownership.",
+              "evidence": [],
+              "source": "heuristic"
+            }
+          ],
+          "llm_summary": null,
+          "limitations": [
+            "Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.",
+            "The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.",
+            "Test and CI file presence indicates project structure, not passing tests or measured coverage.",
+            "The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.",
+            "Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment."
+          ],
+          "llm_context_files": []
+        },
+        "critic_audit": [],
+        "critic_limitations": [],
+        "quality_review": {
+          "snapshot_id": "5dfd2bd654e11ef843cada976580f0845aee91774e3c561edee83647037b56e2",
+          "policy_id": "5c723054d6544ec62694f0194cf9ce23478bcfb6418fd0e3853fe4800837c45d",
+          "analyzed_files": [
+            "api/handler.py"
+          ],
+          "specialists": [
+            "architecture",
+            "redundancy",
+            "performance",
+            "readability",
+            "maintainability",
+            "security"
+          ],
+          "findings": [],
+          "limitations": [
+            "Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.",
+            "Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.",
+            "Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.",
+            "Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.",
+            "Contextual quality review disabled; recommendations have not been evaluated against surrounding code."
+          ],
+          "baseline": null,
+          "unresolved_calls": 1,
+          "complete": true,
+          "contextual_advice": []
+        },
+        "validation": null,
+        "llm_usage": [],
+        "delegated_review": null,
+        "delegation_excerpts": []
+      }
+    },
+    {
+      "id": "off_by_one_known_gap",
+      "rationale": "For nonempty sequences, the last index is len(items)-1. The label deliberately includes a currently unsupported defect.",
+      "expected": [
+        {
+          "title": "Out-of-bounds last-element access",
+          "path": "core.py",
+          "line": 2,
+          "lane": "defect_leads"
+        }
+      ],
+      "predictions": [],
+      "score": {
+        "matched": [],
+        "missed": [
+          {
+            "title": "Out-of-bounds last-element access",
+            "path": "core.py",
+            "line": 2,
+            "lane": "defect_leads"
+          }
+        ],
+        "unexpected": []
+      },
+      "outcome": "CLEAN",
+      "incomplete": false,
+      "elapsed_seconds": 0.014433541800826788,
+      "source_hashes": {
+        "core.py": "68bf6d74de8fe4008fd208fd819ad22d3605d507cc34077dd11b57efcb11e27e"
+      },
+      "report": {
+        "summary_markdown": "# SentinelPR Repository Review\n\n<!-- sentinel-summary -->\n**Review summary:** CLEAN; 0 retained code finding(s). Project validation has not been run for this report. Measured test coverage: unavailable. CLEAN means no blocking findings within the supported checks; it is not merge approval.\n<!-- /sentinel-summary -->\n\n\n**Project:** `/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-4g27rz4g`\n\n**Outcome:** `CLEAN`\n\n## Scope and coverage\n\n- Python files statically analyzed: **1**\n- Project context files read: **0**\n- Excluded inventory entries: **0**\n- Relevant files not inspected: **0**\n- Git-ignored files are outside the inventory; plain directories use built-in exclusions.\n- CLEAN means no blocking findings from the supported checks, not production approval.\n\n## Strengths\n\nNo structural strengths identified by the available checks.\n\n## Code findings\n\nNo findings retained by the supported static checks.\n\n## Project critiques and recommendations (advisory)\n\n### [high] Establish a regression-test baseline\n\nPython source is present, but no conventional Python test files were discovered.\n\n**Next step:** Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n\n**Evidence:** `core.py`\n\n**Source:** heuristic\n\n### [medium] Document the project entry point\n\nNo README was discovered in the selected project scope.\n\n**Next step:** Add setup instructions, a runnable example, supported behavior, and test commands.\n\n**Source:** heuristic\n\n### [medium] Make validation repeatable in CI\n\nNo GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.\n\n**Next step:** Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n**Source:** heuristic\n\n## Recommended next steps\n\n1. Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n2. Add setup instructions, a runnable example, supported behavior, and test commands.\n3. Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n## Limitations\n\n- Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.\n- The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.\n- Test and CI file presence indicates project structure, not passing tests or measured coverage.\n- The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.\n- Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment.\n\n## Files not inspected\n\nNone within the supported inventory scope.\n\n## Specialist code-quality review (advisory)\n\n**Checks:** architecture, redundancy, performance, readability, maintainability, security\n\n**Snapshot:** `1bd279f70104` | **Unresolved calls:** 1 | **Complete within supported scope:** True\n\nNo observations from the implemented quality rules within the available scope.\n\nUnresolved calls describe analyzer limitations; their count is not a defect count.\n\n### Specialist limitations\n\n- Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.\n- Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.\n- Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.\n- Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.\n- Contextual quality review disabled; recommendations have not been evaluated against surrounding code.\n",
+        "review_outcome": "CLEAN",
+        "inline_comments": [],
+        "out_of_hunk_notes": [],
+        "sarif_json": {
+          "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+          "version": "2.1.0",
+          "runs": [
+            {
+              "tool": {
+                "driver": {
+                  "name": "SentinelPR",
+                  "semanticVersion": "0.1.0",
+                  "rules": []
+                }
+              },
+              "results": [],
+              "properties": {}
+            }
+          ]
+        },
+        "total_findings_count": 0,
+        "accepted_findings_count": 0,
+        "rejected_findings_count": 0,
+        "verified_findings": [],
+        "mode": "repository",
+        "structured_render": true,
+        "commit_context": null,
+        "llm_incomplete": false,
+        "engine_provider": null,
+        "engine_models": null,
+        "risk_assessment": null,
+        "risk_indicators": [],
+        "uninspected_files": [],
+        "repository_inventory": {
+          "root": "/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-4g27rz4g",
+          "files": [
+            "core.py"
+          ],
+          "analyzed_files": [
+            "core.py"
+          ],
+          "context_files": [],
+          "excluded_files": {},
+          "uninspected_files": {}
+        },
+        "project_assessment": {
+          "strengths": [],
+          "advice": [
+            {
+              "title": "Establish a regression-test baseline",
+              "priority": "high",
+              "rationale": "Python source is present, but no conventional Python test files were discovered.",
+              "recommendation": "Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.",
+              "evidence": [
+                "core.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Document the project entry point",
+              "priority": "medium",
+              "rationale": "No README was discovered in the selected project scope.",
+              "recommendation": "Add setup instructions, a runnable example, supported behavior, and test commands.",
+              "evidence": [],
+              "source": "heuristic"
+            },
+            {
+              "title": "Make validation repeatable in CI",
+              "priority": "medium",
+              "rationale": "No GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.",
+              "recommendation": "Add a deterministic test and package-install check, or document the external validation pipeline and ownership.",
+              "evidence": [],
+              "source": "heuristic"
+            }
+          ],
+          "llm_summary": null,
+          "limitations": [
+            "Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.",
+            "The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.",
+            "Test and CI file presence indicates project structure, not passing tests or measured coverage.",
+            "The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.",
+            "Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment."
+          ],
+          "llm_context_files": []
+        },
+        "critic_audit": [],
+        "critic_limitations": [],
+        "quality_review": {
+          "snapshot_id": "1bd279f70104614cda18c273245cd380c7dd1044917f09148fb386ed99822597",
+          "policy_id": "5c723054d6544ec62694f0194cf9ce23478bcfb6418fd0e3853fe4800837c45d",
+          "analyzed_files": [
+            "core.py"
+          ],
+          "specialists": [
+            "architecture",
+            "redundancy",
+            "performance",
+            "readability",
+            "maintainability",
+            "security"
+          ],
+          "findings": [],
+          "limitations": [
+            "Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.",
+            "Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.",
+            "Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.",
+            "Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.",
+            "Contextual quality review disabled; recommendations have not been evaluated against surrounding code."
+          ],
+          "baseline": null,
+          "unresolved_calls": 1,
+          "complete": true,
+          "contextual_advice": []
+        },
+        "validation": null,
+        "llm_usage": [],
+        "delegated_review": null,
+        "delegation_excerpts": []
+      }
+    },
+    {
+      "id": "correct_last_element",
+      "rationale": "The fixture contract requires a nonempty sequence.",
+      "expected": [],
+      "predictions": [],
+      "score": {
+        "matched": [],
+        "missed": [],
+        "unexpected": []
+      },
+      "outcome": "CLEAN",
+      "incomplete": false,
+      "elapsed_seconds": 0.013720958027988672,
+      "source_hashes": {
+        "core.py": "89f9ef869e4092cd6a987d2a21c95cc9628efb6be0fc3ebb484368df2a727439"
+      },
+      "report": {
+        "summary_markdown": "# SentinelPR Repository Review\n\n<!-- sentinel-summary -->\n**Review summary:** CLEAN; 0 retained code finding(s). Project validation has not been run for this report. Measured test coverage: unavailable. CLEAN means no blocking findings within the supported checks; it is not merge approval.\n<!-- /sentinel-summary -->\n\n\n**Project:** `/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-jc6vgu8_`\n\n**Outcome:** `CLEAN`\n\n## Scope and coverage\n\n- Python files statically analyzed: **1**\n- Project context files read: **0**\n- Excluded inventory entries: **0**\n- Relevant files not inspected: **0**\n- Git-ignored files are outside the inventory; plain directories use built-in exclusions.\n- CLEAN means no blocking findings from the supported checks, not production approval.\n\n## Strengths\n\nNo structural strengths identified by the available checks.\n\n## Code findings\n\nNo findings retained by the supported static checks.\n\n## Project critiques and recommendations (advisory)\n\n### [high] Establish a regression-test baseline\n\nPython source is present, but no conventional Python test files were discovered.\n\n**Next step:** Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n\n**Evidence:** `core.py`\n\n**Source:** heuristic\n\n### [medium] Document the project entry point\n\nNo README was discovered in the selected project scope.\n\n**Next step:** Add setup instructions, a runnable example, supported behavior, and test commands.\n\n**Source:** heuristic\n\n### [medium] Make validation repeatable in CI\n\nNo GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.\n\n**Next step:** Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n**Source:** heuristic\n\n## Recommended next steps\n\n1. Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n2. Add setup instructions, a runnable example, supported behavior, and test commands.\n3. Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n## Limitations\n\n- Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.\n- The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.\n- Test and CI file presence indicates project structure, not passing tests or measured coverage.\n- The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.\n- Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment.\n\n## Files not inspected\n\nNone within the supported inventory scope.\n\n## Specialist code-quality review (advisory)\n\n**Checks:** architecture, redundancy, performance, readability, maintainability, security\n\n**Snapshot:** `b26da4cda5a2` | **Unresolved calls:** 0 | **Complete within supported scope:** True\n\nNo observations from the implemented quality rules within the available scope.\n\nUnresolved calls describe analyzer limitations; their count is not a defect count.\n\n### Specialist limitations\n\n- Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.\n- Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.\n- Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.\n- Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.\n- Contextual quality review disabled; recommendations have not been evaluated against surrounding code.\n",
+        "review_outcome": "CLEAN",
+        "inline_comments": [],
+        "out_of_hunk_notes": [],
+        "sarif_json": {
+          "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+          "version": "2.1.0",
+          "runs": [
+            {
+              "tool": {
+                "driver": {
+                  "name": "SentinelPR",
+                  "semanticVersion": "0.1.0",
+                  "rules": []
+                }
+              },
+              "results": [],
+              "properties": {}
+            }
+          ]
+        },
+        "total_findings_count": 0,
+        "accepted_findings_count": 0,
+        "rejected_findings_count": 0,
+        "verified_findings": [],
+        "mode": "repository",
+        "structured_render": true,
+        "commit_context": null,
+        "llm_incomplete": false,
+        "engine_provider": null,
+        "engine_models": null,
+        "risk_assessment": null,
+        "risk_indicators": [],
+        "uninspected_files": [],
+        "repository_inventory": {
+          "root": "/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-jc6vgu8_",
+          "files": [
+            "core.py"
+          ],
+          "analyzed_files": [
+            "core.py"
+          ],
+          "context_files": [],
+          "excluded_files": {},
+          "uninspected_files": {}
+        },
+        "project_assessment": {
+          "strengths": [],
+          "advice": [
+            {
+              "title": "Establish a regression-test baseline",
+              "priority": "high",
+              "rationale": "Python source is present, but no conventional Python test files were discovered.",
+              "recommendation": "Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.",
+              "evidence": [
+                "core.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Document the project entry point",
+              "priority": "medium",
+              "rationale": "No README was discovered in the selected project scope.",
+              "recommendation": "Add setup instructions, a runnable example, supported behavior, and test commands.",
+              "evidence": [],
+              "source": "heuristic"
+            },
+            {
+              "title": "Make validation repeatable in CI",
+              "priority": "medium",
+              "rationale": "No GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.",
+              "recommendation": "Add a deterministic test and package-install check, or document the external validation pipeline and ownership.",
+              "evidence": [],
+              "source": "heuristic"
+            }
+          ],
+          "llm_summary": null,
+          "limitations": [
+            "Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.",
+            "The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.",
+            "Test and CI file presence indicates project structure, not passing tests or measured coverage.",
+            "The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.",
+            "Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment."
+          ],
+          "llm_context_files": []
+        },
+        "critic_audit": [],
+        "critic_limitations": [],
+        "quality_review": {
+          "snapshot_id": "b26da4cda5a29c6c0dc4518784170356b73d4e524de914d8b1bcfcecb87b1695",
+          "policy_id": "5c723054d6544ec62694f0194cf9ce23478bcfb6418fd0e3853fe4800837c45d",
+          "analyzed_files": [
+            "core.py"
+          ],
+          "specialists": [
+            "architecture",
+            "redundancy",
+            "performance",
+            "readability",
+            "maintainability",
+            "security"
+          ],
+          "findings": [],
+          "limitations": [
+            "Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.",
+            "Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.",
+            "Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.",
+            "Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.",
+            "Contextual quality review disabled; recommendations have not been evaluated against surrounding code."
+          ],
+          "baseline": null,
+          "unresolved_calls": 0,
+          "complete": true,
+          "contextual_advice": []
+        },
+        "validation": null,
+        "llm_usage": [],
+        "delegated_review": null,
+        "delegation_excerpts": []
+      }
+    },
+    {
+      "id": "unreachable_observation",
+      "rationale": "Record the static unreachable-code observation separately from defect-lead precision.",
+      "expected": [
+        {
+          "title": "Unreachable statements after unconditional control transfer",
+          "path": "core.py",
+          "line": 3,
+          "lane": "advisory_observations"
+        }
+      ],
+      "predictions": [
+        {
+          "title": "Unreachable statements after unconditional control transfer",
+          "path": "core.py",
+          "line": 3,
+          "lane": "advisory_observations",
+          "proof": "observed",
+          "hypothesis": false,
+          "severity": "low"
+        }
+      ],
+      "score": {
+        "matched": [
+          {
+            "title": "Unreachable statements after unconditional control transfer",
+            "path": "core.py",
+            "line": 3,
+            "lane": "advisory_observations",
+            "proof": "observed",
+            "hypothesis": false,
+            "severity": "low"
+          }
+        ],
+        "missed": [],
+        "unexpected": []
+      },
+      "outcome": "CLEAN",
+      "incomplete": false,
+      "elapsed_seconds": 0.013592500006780028,
+      "source_hashes": {
+        "core.py": "7c6c30e4d97c85ed510028dcce309b28442e78162107d85da42034d3cc93c49b"
+      },
+      "report": {
+        "summary_markdown": "# SentinelPR Repository Review\n\n<!-- sentinel-summary -->\n**Review summary:** CLEAN; 0 retained code finding(s). Project validation has not been run for this report. Measured test coverage: unavailable. CLEAN means no blocking findings within the supported checks; it is not merge approval.\n<!-- /sentinel-summary -->\n\n\n**Project:** `/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-alp62_jy`\n\n**Outcome:** `CLEAN`\n\n## Scope and coverage\n\n- Python files statically analyzed: **1**\n- Project context files read: **0**\n- Excluded inventory entries: **0**\n- Relevant files not inspected: **0**\n- Git-ignored files are outside the inventory; plain directories use built-in exclusions.\n- CLEAN means no blocking findings from the supported checks, not production approval.\n\n## Strengths\n\nNo structural strengths identified by the available checks.\n\n## Code findings\n\nNo findings retained by the supported static checks.\n\n## Project critiques and recommendations (advisory)\n\n### [high] Establish a regression-test baseline\n\nPython source is present, but no conventional Python test files were discovered.\n\n**Next step:** Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n\n**Evidence:** `core.py`\n\n**Source:** heuristic\n\n### [medium] Document the project entry point\n\nNo README was discovered in the selected project scope.\n\n**Next step:** Add setup instructions, a runnable example, supported behavior, and test commands.\n\n**Source:** heuristic\n\n### [medium] Make validation repeatable in CI\n\nNo GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.\n\n**Next step:** Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n**Source:** heuristic\n\n## Recommended next steps\n\n1. Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.\n2. Add setup instructions, a runnable example, supported behavior, and test commands.\n3. Add a deterministic test and package-install check, or document the external validation pipeline and ownership.\n\n## Limitations\n\n- Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.\n- The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.\n- Test and CI file presence indicates project structure, not passing tests or measured coverage.\n- The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.\n- Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment.\n\n## Files not inspected\n\nNone within the supported inventory scope.\n\n## Specialist code-quality review (advisory)\n\n**Checks:** architecture, redundancy, performance, readability, maintainability, security\n\n**Snapshot:** `16a654092dde` | **Unresolved calls:** 0 | **Complete within supported scope:** True\n\n### Suggested starting points\n\nNo contextual change recommendation established. The following are static signals for inspection, ordered by rule priority, lifecycle, and overlap; this is not an estimate of engineering benefit.\n\n- **core.py::value:Assign(targets=[Name(id='unused', ctx=Store())], value=Constant(value=2))** (`core.py:3`): Unreachable statements after unconditional control transfer\n\n<details>\n<summary>Full advisory inventory and evidence</summary>\n\n### [low] core.py::value:Assign(targets=[Name(id='unused', ctx=Store())], value=Constant(value=2))\n\n| Rule | Observation | Verification | Confidence | Status |\n| --- | --- | --- | --- | --- |\n| `redundancy.unreachable` | Unreachable statements after unconditional control transfer | observed | high | new |\n\nStatements after return in this block cannot execute.\n\n**Conditions:** The observed structure is present in the indexed snapshot.\n\n**Evidence:**\n- `core.py:3-3` (ast; source `7c6c30e4d97c`)\n\n**Rule prompt (not contextually assessed):** Remove the unreachable code or correct the misplaced control transfer.\n\n</details>\n\nUnresolved calls describe analyzer limitations; their count is not a defect count.\n\n### Specialist limitations\n\n- Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.\n- Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.\n- Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.\n- Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.\n- Contextual quality review disabled; recommendations have not been evaluated against surrounding code.\n",
+        "review_outcome": "CLEAN",
+        "inline_comments": [],
+        "out_of_hunk_notes": [],
+        "sarif_json": {
+          "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+          "version": "2.1.0",
+          "runs": [
+            {
+              "tool": {
+                "driver": {
+                  "name": "SentinelPR",
+                  "semanticVersion": "0.1.0",
+                  "rules": [
+                    {
+                      "id": "redundancy.unreachable",
+                      "shortDescription": {
+                        "text": "Unreachable statements after unconditional control transfer"
+                      }
+                    }
+                  ]
+                }
+              },
+              "results": [
+                {
+                  "ruleId": "redundancy.unreachable",
+                  "level": "note",
+                  "message": {
+                    "text": "Statements after return in this block cannot execute. Rule prompt (not contextually assessed): Remove the unreachable code or correct the misplaced control transfer."
+                  },
+                  "partialFingerprints": {
+                    "sentinelQuality/v1": "8215e09fb3c7930fff3d0260575ada67f55a42c0e3f7593c5a89ac3a9223637f"
+                  },
+                  "baselineState": "new",
+                  "properties": {
+                    "advisory": true,
+                    "category": "redundancy",
+                    "verification": "observed",
+                    "confidence": "high",
+                    "snapshot": "16a654092dde55ff1ace6dd6d70815eb275e0f64cb2260f0d0e04dcbd89c0855",
+                    "rulePrompt": "Remove the unreachable code or correct the misplaced control transfer.",
+                    "contextualReview": null
+                  },
+                  "locations": [
+                    {
+                      "physicalLocation": {
+                        "artifactLocation": {
+                          "uri": "core.py"
+                        },
+                        "region": {
+                          "startLine": 3,
+                          "endLine": 3
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "properties": {}
+            }
+          ]
+        },
+        "total_findings_count": 0,
+        "accepted_findings_count": 0,
+        "rejected_findings_count": 0,
+        "verified_findings": [],
+        "mode": "repository",
+        "structured_render": true,
+        "commit_context": null,
+        "llm_incomplete": false,
+        "engine_provider": null,
+        "engine_models": null,
+        "risk_assessment": null,
+        "risk_indicators": [],
+        "uninspected_files": [],
+        "repository_inventory": {
+          "root": "/private/var/folders/2t/wpntpykd46d767ryc68pqgj80000gn/T/sentinel-benchmark-alp62_jy",
+          "files": [
+            "core.py"
+          ],
+          "analyzed_files": [
+            "core.py"
+          ],
+          "context_files": [],
+          "excluded_files": {},
+          "uninspected_files": {}
+        },
+        "project_assessment": {
+          "strengths": [],
+          "advice": [
+            {
+              "title": "Establish a regression-test baseline",
+              "priority": "high",
+              "rationale": "Python source is present, but no conventional Python test files were discovered.",
+              "recommendation": "Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.",
+              "evidence": [
+                "core.py"
+              ],
+              "source": "heuristic"
+            },
+            {
+              "title": "Document the project entry point",
+              "priority": "medium",
+              "rationale": "No README was discovered in the selected project scope.",
+              "recommendation": "Add setup instructions, a runnable example, supported behavior, and test commands.",
+              "evidence": [],
+              "source": "heuristic"
+            },
+            {
+              "title": "Make validation repeatable in CI",
+              "priority": "medium",
+              "rationale": "No GitHub Actions, GitLab CI, or Jenkins configuration was discovered; externally managed CI may still exist.",
+              "recommendation": "Add a deterministic test and package-install check, or document the external validation pipeline and ownership.",
+              "evidence": [],
+              "source": "heuristic"
+            }
+          ],
+          "llm_summary": null,
+          "limitations": [
+            "Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.",
+            "The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.",
+            "Test and CI file presence indicates project structure, not passing tests or measured coverage.",
+            "The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.",
+            "Heuristics mode: project advice is based on file inventory and code-rule results. Configure a provider for additional model assessment."
+          ],
+          "llm_context_files": []
+        },
+        "critic_audit": [],
+        "critic_limitations": [],
+        "quality_review": {
+          "snapshot_id": "16a654092dde55ff1ace6dd6d70815eb275e0f64cb2260f0d0e04dcbd89c0855",
+          "policy_id": "5c723054d6544ec62694f0194cf9ce23478bcfb6418fd0e3853fe4800837c45d",
+          "analyzed_files": [
+            "core.py"
+          ],
+          "specialists": [
+            "architecture",
+            "redundancy",
+            "performance",
+            "readability",
+            "maintainability",
+            "security"
+          ],
+          "findings": [
+            {
+              "rule_id": "redundancy.unreachable",
+              "category": "redundancy",
+              "priority": "low",
+              "title": "Unreachable statements after unconditional control transfer",
+              "explanation": "Statements after return in this block cannot execute.",
+              "trigger_conditions": "The observed structure is present in the indexed snapshot.",
+              "recommendation": "Remove the unreachable code or correct the misplaced control transfer.",
+              "subject": "core.py::value:Assign(targets=[Name(id='unused', ctx=Store())], value=Constant(value=2))",
+              "fingerprint": "8215e09fb3c7930fff3d0260575ada67f55a42c0e3f7593c5a89ac3a9223637f",
+              "evidence": [
+                {
+                  "kind": "ast",
+                  "description": "Statements after return in this block cannot execute.",
+                  "location": {
+                    "file_path": "core.py",
+                    "start_line": 3,
+                    "end_line": 3
+                  },
+                  "source_hash": "7c6c30e4d97c85ed510028dcce309b28442e78162107d85da42034d3cc93c49b"
+                }
+              ],
+              "verification_status": "observed",
+              "confidence": "high",
+              "lifecycle": "new",
+              "advisory": true
+            }
+          ],
+          "limitations": [
+            "Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.",
+            "Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.",
+            "Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.",
+            "Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.",
+            "Contextual quality review disabled; recommendations have not been evaluated against surrounding code."
+          ],
+          "baseline": null,
+          "unresolved_calls": 0,
+          "complete": true,
+          "contextual_advice": []
+        },
+        "validation": null,
+        "llm_usage": [],
+        "delegated_review": null,
+        "delegation_excerpts": []
+      }
+    }
+  ],
+  "limitations": [
+    "Small synthetic repository-mode benchmark, not a population estimate or comparison against another product.",
+    "Defect leads include retained hypotheses; matching a label does not establish proof or live credential validity.",
+    "Exact title/path/line matching is reproducible but requires label review when rules or wording change.",
+    "Advisory observation detection is separate from human-rated advice usefulness. Use quality_eval for contextual disposition comparisons.",
+    "No target tests, builds or dynamic reproductions run in repository mode; this does not measure PR sandbox verification.",
+    "Live mode can call configured models and consume paid tokens. Model coverage is limited by current rules and budgets."
+  ]
+}
