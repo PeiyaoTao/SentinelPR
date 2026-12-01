@@ -55,6 +55,12 @@ class AdviceCitation(BaseModel):
     line: int = Field(ge=1)
 
 
+class QualityEvidenceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["fetch_symbol_def", "fetch_callers", "fetch_related_test"]
+    target: str = Field(min_length=1, max_length=200)
+
+
 class AdviceDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
     disposition: Literal["recommend", "keep", "inconclusive"]
@@ -66,6 +72,7 @@ class AdviceDecision(BaseModel):
     benefit_reason: str = Field(default="", max_length=1000)
     confidence: Literal["high", "medium", "low"] = "low"
     evidence: list[AdviceCitation] = Field(min_length=1, max_length=10)
+    evidence_requests: list[QualityEvidenceRequest] = Field(default_factory=list, max_length=3)
 
     @model_validator(mode="after")
     def actionable(self):

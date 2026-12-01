@@ -1,12 +1,16 @@
 """
 Synthetic PR benchmark generator and ground-truth evaluation suite for SentinelPR.
+Offline by default; pass --live explicitly to evaluate with configured LLM providers.
 """
 
-from typing import Any, Dict, List
+import argparse
+import sys
 import textwrap
+from typing import Any, Dict, List, Optional
 
+from sentinel.config import SentinelConfig, default_config
 from sentinel.graph import review_pr
-from sentinel.state import FindingCategory, Severity
+from sentinel.state import FindingCategory
 
 
 SYNTHETIC_PRS: List[Dict[str, Any]] = [
@@ -102,7 +106,7 @@ SYNTHETIC_PRS: List[Dict[str, Any]] = [
             "tests/test_checkout.py": "def test_checkout_validation(): pass\n",
         },
         "expected_categories": [],
-        "expected_findings_count": 0,  # Protected by Trust Boundary and has tests!
+        "expected_findings_count": 0,
     },
     {
         "id": "CASE-04-SQL-INJECTION",
@@ -185,15 +189,18 @@ SYNTHETIC_PRS: List[Dict[str, Any]] = [
 ]
 
 
-def run_eval_suite() -> Dict[str, Any]:
+def run_eval_suite(*, live: bool = False, config: Optional[SentinelConfig] = None) -> Dict[str, Any]:
     """
     Executes all synthetic benchmark PRs and outputs precision, recall, and risk metrics.
+    Offline by default unless live=True.
     """
+    base_config = config or default_config
+    run_config = base_config if live else base_config.offline()
     results = []
     passed_tests = 0
 
     print("==================================================")
-    print("[START] Starting SentinelPR Synthetic Benchmark Suite")
+    print(f"[START] Starting SentinelPR Synthetic Benchmark Suite ({'live' if live else 'offline'})")
     print("==================================================")
 
     for case in SYNTHETIC_PRS:
@@ -204,16 +211,15 @@ def run_eval_suite() -> Dict[str, Any]:
         state = review_pr(
             diff=case["diff"],
             head_files=case["head_files"],
+            config=run_config,
         )
         verified_findings = state.get("verified_findings", [])
         actual_count = len(verified_findings)
         expected_count = case["expected_findings_count"]
 
-        # Check if categories match expected
         actual_categories = [f.category for f in verified_findings]
         expected_categories = case.get("expected_categories", [])
 
-        # Check risk indicators
         risk_indicators = state.get("risk_indicators", [])
         actual_risk_names = [ri.name for ri in risk_indicators]
         expected_risk_names = case.get("expected_risk_indicators", [])
@@ -261,9 +267,13 @@ def run_eval_suite() -> Dict[str, Any]:
     }
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run SentinelPR synthetic PR benchmark suite.")
+    parser.add_argument("--live", action="store_true", help="Allow configured LLM provider calls")
+    args = parser.parse_args()
+    res = run_eval_suite(live=args.live)
+    sys.exit(0 if res["passed"] == res["total"] else 1)
+
+
 if __name__ == "__main__":
-    import sys
-    res = run_eval_suite()
-    if res["passed"] < res["total"]:
-        sys.exit(1)
-    sys.exit(0)
+    main()

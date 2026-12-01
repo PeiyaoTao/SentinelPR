@@ -30,4 +30,4 @@ Import reruns static review and validates packet identity, the current collected
 
 The result contains Markdown, JSON, SARIF and a standalone HTML viewer. External findings are **unverified advice**, kept separate from retained code findings. They never change SentinelPR's gate outcome or create verified SARIF alerts. SARIF records them as metadata. Partial declared coverage is shown as reviewed-excerpt counts, and all original limitations remain available.
 
-This first version supports repository packets. It does not yet run live host-agent integrations, execute generated tests, automatically adjudicate external claims, or import external findings as blocking PR comments. Citation validation establishes source availability, not correctness.
+This first version supports repository packets and is complemented by the native local `stdio` MCP server (`python -m sentinel.mcp_server`) in [mcp_server.py](../src/sentinel/mcp_server.py) for direct coding-agent integration. Citation validation establishes source availability, not correctness.

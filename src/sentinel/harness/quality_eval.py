@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 from sentinel.config import default_config
-from sentinel.llm import get_llm_client
+from sentinel.llm import RecordingTransport, ReplayTransport, get_llm_client
 from sentinel.quality.contextual import assess_group
 from sentinel.quality.index import RepositoryIndex
 from sentinel.quality.models import Evidence, QualityFinding, SourceLocation
@@ -28,50 +28,69 @@ CASES = [
 def case_input(case):
     index = RepositoryIndex({"subject.py": case["source"]})
     loc = SourceLocation(file_path="subject.py", start_line=1, end_line=len(case["source"].splitlines()))
-    finding = QualityFinding(rule_id=case["rule"], category="maintainability", priority="medium",
-        title="Review this observation", explanation=case["observation"], trigger_conditions="Supplied source structure",
-        recommendation="Evaluate whether a change is justified.", subject=case["id"], fingerprint=case["id"],
+    finding = QualityFinding(
+        rule_id=case["rule"],
+        category="maintainability",
+        priority="medium",
+        title="Review this observation",
+        explanation=case["observation"],
+        trigger_conditions="Supplied source structure",
+        recommendation="Evaluate whether a change is justified.",
+        subject=case["id"],
+        fingerprint=case["id"],
         evidence=[Evidence(kind="ast", description=case["observation"], location=loc, source_hash=index.hashes["subject.py"])],
-        verification_status="observed", confidence="high")
+        verification_status="observed",
+        confidence="high",
+    )
     return [finding], index
 
 
-class RecordingClient:
-    def __init__(self, client):
-        self.client = client
-        self.response = ""
-
-    def complete(self, *args, **kwargs):
-        self.response = self.client.complete(*args, **kwargs)
-        return self.response
-
-
-class ReplayClient:
-    def __init__(self, response):
-        self.response = response
-
-    def complete(self, *args, **kwargs):
-        return self.response
+def _wrap_response(raw_content: str) -> dict:
+    return {"choices": [{"finish_reason": "stop", "message": {"content": raw_content}}]}
 
 
 def evaluate(config, responses=None, client=None):
     rows, captured = [], {}
     for case in CASES:
         group, index = case_input(case)
-        reviewer = RecordingClient(ReplayClient(responses[case["id"]]) if responses is not None else client)
+        if client is not None:
+            recorder = RecordingTransport(getattr(client, "transport", None))
+            reviewer = get_llm_client(tier="frontier", stage="quality", config=config, transport=recorder)
+        else:
+            raw_content = responses[case["id"]]
+            transport = ReplayTransport([_wrap_response(raw_content)])
+            eval_cfg = config.with_overrides(provider="ollama" if config.provider == "heuristics" else config.provider)
+            reviewer = get_llm_client(tier="frontier", stage="quality", config=eval_cfg, transport=transport)
+            recorder = None
         item, called = assess_group(group, index, config, reviewer)
         actual = item.decision.disposition if item.decision is not None else item.status
-        captured[case["id"]] = reviewer.response
-        rows.append({"id": case["id"], "expected": case["expected"], "actual": actual,
-                     "matches_reference": actual == case["expected"], "call_attempted": called,
-                     "assessment": item.model_dump(mode="json")})
+        if responses is not None:
+            captured[case["id"]] = responses[case["id"]]
+        elif recorder is not None and recorder.records:
+            captured[case["id"]] = recorder.records[-1]["response"]["choices"][0]["message"]["content"]
+        else:
+            captured[case["id"]] = ""
+        rows.append({
+            "id": case["id"],
+            "expected": case["expected"],
+            "actual": actual,
+            "matches_reference": actual == case["expected"],
+            "call_attempted": called,
+            "assessment": item.model_dump(mode="json"),
+        })
     return {
-        "provider": config.provider, "model": config.frontier_model, "context_budget": config.llm_quality_context_chars,
-        "cases": rows, "responses": captured,
-        "metrics": {"total": len(rows), "matches_reference": sum(r["matches_reference"] for r in rows),
-                    "invalid_or_unavailable": sum(r["actual"] not in {"recommend", "keep", "inconclusive"} for r in rows),
-                    "false_recommendations": sum(r["expected"] != "recommend" and r["actual"] == "recommend" for r in rows),
-                    "missed_recommendations": sum(r["expected"] == "recommend" and r["actual"] != "recommend" for r in rows)},
+        "provider": config.provider,
+        "model": config.frontier_model,
+        "context_budget": config.llm_quality_context_chars,
+        "cases": rows,
+        "responses": captured,
+        "metrics": {
+            "total": len(rows),
+            "matches_reference": sum(r["matches_reference"] for r in rows),
+            "invalid_or_unavailable": sum(r["actual"] not in {"recommend", "keep", "inconclusive"} for r in rows),
+            "false_recommendations": sum(r["expected"] != "recommend" and r["actual"] == "recommend" for r in rows),
+            "missed_recommendations": sum(r["expected"] == "recommend" and r["actual"] != "recommend" for r in rows),
+        },
         "limitations": "Small subjective advice benchmark. Valid citations and matching dispositions do not prove recommendation usefulness; inspect recorded rationales and actions. Existing defect benchmarks measure separate behavior.",
     }
 
@@ -86,12 +105,18 @@ def main():
     if args.live and default_config.provider == "heuristics":
         parser.error("Set SENTINEL_LLM_PROVIDER and the desired FRONTIER_MODEL for live evaluation")
     saved = json.loads(args.responses.read_text(encoding="utf-8")) if args.responses else None
-    config = default_config.model_copy(deep=True)
+    config = default_config
     if saved is not None:
-        config.provider, config.frontier_model = saved["provider"], saved["model"]
-        config.llm_quality_context_chars = saved["context_budget"]
-    result = evaluate(config, responses=saved["responses"] if saved else None,
-                      client=get_llm_client(tier="frontier") if args.live else None)
+        config = config.with_overrides(
+            provider=saved["provider"],
+            frontier_model=saved["model"],
+            llm_quality_context_chars=saved["context_budget"],
+        )
+    result = evaluate(
+        config,
+        responses=saved["responses"] if saved else None,
+        client=get_llm_client(tier="frontier", config=config) if args.live else None,
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps(result["metrics"]))

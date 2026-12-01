@@ -1,12 +1,10 @@
-"""Regression tests use real Git commits, never the checked-out file contents."""
+"""Regression tests use real Git commits and FakeGitHubPRAdapter, never live network."""
 import json
-from pathlib import Path
 import subprocess
-from types import SimpleNamespace
 
 import pytest
-from sentinel.git_snapshot import load_pr_snapshot
-from sentinel.github import review_event, run_github_auto_review
+from sentinel.github import FakeGitHubPRAdapter, review_event, run_github_auto_review
+from sentinel.snapshot import load_pr_snapshot
 from sentinel.state import ConsolidatedReport, ReviewOutcome
 
 
@@ -55,50 +53,47 @@ def test_immutable_sources_and_merge_base(repo):
     assert "99" not in snapshot.diff
 
 
-def configure(monkeypatch, tmp_path, repo):
+def make_env(tmp_path, repo, **extra):
     root, base, head = repo
     event = tmp_path / "event.json"
     event.write_text(json.dumps({"pull_request": {"number": 1, "head": {"sha": head}, "base": {"sha": base}}}))
-    for key, value in {"GITHUB_TOKEN": "test", "GITHUB_REPOSITORY": "owner/repo", "GITHUB_EVENT_PATH": str(event), "SENTINEL_TARGET_PATH": str(root), "SENTINEL_REPORT_DIR": str(tmp_path / "artifacts"), "SENTINEL_CHECKS": ""}.items():
-        monkeypatch.setenv(key, value)
-    monkeypatch.setattr("sentinel.github_comments.requests.get", lambda *a, **k: SimpleNamespace(raise_for_status=lambda: None, json=lambda: []))
-    return head, base
+    env = {
+        "GITHUB_TOKEN": "test",
+        "GITHUB_REPOSITORY": "owner/repo",
+        "GITHUB_EVENT_PATH": str(event),
+        "SENTINEL_TARGET_PATH": str(root),
+        "SENTINEL_REPORT_DIR": str(tmp_path / "artifacts"),
+        "SENTINEL_CHECKS": "",
+    }
+    env.update(extra)
+    return env
 
 
 def test_incomplete_posts_comment_and_returns_two(monkeypatch, tmp_path, repo):
-    configure(monkeypatch, tmp_path, repo)
-    monkeypatch.setattr("sentinel.github._current_revision", lambda *a: True)
+    env = make_env(tmp_path, repo)
     report = ConsolidatedReport(summary_markdown="Incomplete", review_outcome=ReviewOutcome.INCOMPLETE_REVIEW)
     monkeypatch.setattr("sentinel.github.review_pr", lambda *a, **k: {"consolidated_report": report, "verified_findings": []})
-    posts = []
-    monkeypatch.setattr("sentinel.github.requests.post", lambda *a, **k: posts.append(k["json"]) or SimpleNamespace(status_code=201))
-    with pytest.raises(SystemExit) as result:
-        run_github_auto_review()
-    assert result.value.code == 2
-    assert posts[0]["event"] == "COMMENT"
+    adapter = FakeGitHubPRAdapter()
+    assert run_github_auto_review(env=env, adapter=adapter) == 2
+    assert adapter.published_reviews[0]["event"] == "COMMENT"
     assert (tmp_path / "artifacts" / "review.sarif").exists()
 
 
 def test_changed_pr_never_publishes(monkeypatch, tmp_path, repo):
-    configure(monkeypatch, tmp_path, repo)
-    current = iter([True, False])
-    monkeypatch.setattr("sentinel.github._current_revision", lambda *a: next(current))
+    env = make_env(tmp_path, repo)
     monkeypatch.setattr("sentinel.github.review_pr", lambda *a, **k: {"consolidated_report": ConsolidatedReport(summary_markdown="clean")})
-    monkeypatch.setattr("sentinel.github.requests.post", lambda *a, **k: pytest.fail("Stale review was published"))
-    with pytest.raises(SystemExit) as result:
-        run_github_auto_review()
-    assert result.value.code == 2
+    adapter = FakeGitHubPRAdapter(revisions=[True, False])
+    assert run_github_auto_review(env=env, adapter=adapter) == 2
+    assert adapter.published_reviews == []
+    assert adapter.issue_comments == []
 
 
 def test_fork_can_export_without_write_token(monkeypatch, tmp_path, repo):
-    configure(monkeypatch, tmp_path, repo)
-    monkeypatch.setenv("SENTINEL_PUBLISH", "false")
-    monkeypatch.setattr("sentinel.github._current_revision", lambda *a: True)
+    env = make_env(tmp_path, repo, SENTINEL_PUBLISH="false")
     monkeypatch.setattr("sentinel.github.review_pr", lambda *a, **k: {"consolidated_report": ConsolidatedReport(summary_markdown="clean")})
-    monkeypatch.setattr("sentinel.github.requests.post", lambda *a, **k: pytest.fail("Read-only run tried publishing"))
-    with pytest.raises(SystemExit) as result:
-        run_github_auto_review()
-    assert result.value.code == 0
+    adapter = FakeGitHubPRAdapter()
+    assert run_github_auto_review(env=env, adapter=adapter) == 0
+    assert adapter.published_reviews == []
     assert (tmp_path / "artifacts" / "review.json").exists()
 
 
@@ -108,19 +103,19 @@ def test_invalid_revision_is_rejected(repo):
         load_pr_snapshot(root, base, "HEAD")
 
 
-
 def test_blocked_review_logs_outcome_and_validation(monkeypatch, tmp_path, repo, capsys):
     from sentinel.checks.models import CheckResult, ValidationReport
-    configure(monkeypatch, tmp_path, repo)
-    monkeypatch.setenv("SENTINEL_PUBLISH", "false")
-    monkeypatch.setattr("sentinel.github._current_revision", lambda *a: True)
-    report = ConsolidatedReport(summary_markdown="Blocked", review_outcome=ReviewOutcome.CHANGES_REQUIRED,
-        accepted_findings_count=2, llm_usage=[{"status": "failed"}],
-        validation=ValidationReport(snapshot_id="test", results=[CheckResult(name="tests", status="passed", summary="ok")]))
+    env = make_env(tmp_path, repo, SENTINEL_PUBLISH="false")
+    report = ConsolidatedReport(
+        summary_markdown="Blocked",
+        review_outcome=ReviewOutcome.CHANGES_REQUIRED,
+        accepted_findings_count=2,
+        llm_usage=[{"status": "failed"}],
+        validation=ValidationReport(snapshot_id="test", results=[CheckResult(name="tests", status="passed", summary="ok")]),
+    )
     monkeypatch.setattr("sentinel.github.review_pr", lambda *a, **k: {"consolidated_report": report})
-    with pytest.raises(SystemExit) as result:
-        run_github_auto_review()
-    assert result.value.code == 1
+    adapter = FakeGitHubPRAdapter()
+    assert run_github_auto_review(env=env, adapter=adapter) == 1
     output = capsys.readouterr().out
     assert "CHANGES_REQUIRED; exit code 1; retained findings=2; model calls incomplete=1" in output
     assert "tests=passed" in output

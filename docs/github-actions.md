@@ -6,6 +6,7 @@ The YAML files are the executable source of truth. This guide describes setup an
 
 | Workflow | Trigger | Results |
 | --- | --- | --- |
+| [ci.yml](../.github/workflows/ci.yml) | PR and push to `main` | Ruff, mypy, pytest, offline `eval_suite`, `behavior_eval --fail-on-regression`, and `quality_eval` replay gate |
 | [sentinel_review.yml](../.github/workflows/sentinel_review.yml) | PR opened, updated, or reopened | GitHub review when permitted; Markdown, SARIF, and JSON artifacts |
 | [sentinel_repo_audit.yml](../.github/workflows/sentinel_repo_audit.yml) | Manual dispatch | Job summary, Markdown/SARIF artifacts, attempted Code Scanning upload |
 

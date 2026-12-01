@@ -1,0 +1,11 @@
+{
+  "provider": "heuristics",
+  "model": "qwen2.5-coder:7b",
+  "context_budget": 18000,
+  "responses": {
+    "necessary_cases": "{\"disposition\":\"keep\",\"rationale\":\"Branches classify distinct documented exit codes cleanly without hidden coupling.\",\"recommendation\":\"\",\"impact\":\"low\",\"impact_reason\":\"Splitting a small classifier adds indirection without simplifying callers.\",\"benefit\":\"low\",\"benefit_reason\":\"Current single-function form is direct and readable.\",\"confidence\":\"high\",\"evidence\":[{\"file_path\":\"subject.py\",\"line\":1}]}",
+    "boundary_validation": "{\"disposition\":\"keep\",\"rationale\":\"Perimeter input handler validates raw dictionary structure and count bounds before core execution.\",\"recommendation\":\"\",\"impact\":\"low\",\"impact_reason\":\"Boundary checks are required at untrusted entry points.\",\"benefit\":\"low\",\"benefit_reason\":\"Preserving inline validation keeps the contract explicit.\",\"confidence\":\"high\",\"evidence\":[{\"file_path\":\"subject.py\",\"line\":1}]}",
+    "separable_calculation_io": "{\"disposition\":\"recommend\",\"rationale\":\"Order total calculation is coupled directly with file I/O in the same loop function.\",\"recommendation\":\"Extract order charge calculation into a pure function so charge rules can be tested without writing a receipt file.\",\"impact\":\"medium\",\"impact_reason\":\"Testing pricing logic currently requires filesystem setup and cleanup.\",\"benefit\":\"high\",\"benefit_reason\":\"Pure calculation function isolates arithmetic rules from receipt persistence.\",\"confidence\":\"high\",\"evidence\":[{\"file_path\":\"subject.py\",\"line\":1}]}",
+    "unknown_client_contract": "{\"disposition\":\"inconclusive\",\"rationale\":\"Loop calls client.send(item) without caller or client batching implementation in supplied excerpts.\",\"recommendation\":\"\",\"impact\":\"medium\",\"impact_reason\":\"Repeated calls may be intentional streaming or N+1 overhead depending on client contract.\",\"benefit\":\"low\",\"benefit_reason\":\"Changing loop behavior without client contract risks breaking ordering semantics.\",\"confidence\":\"medium\",\"evidence\":[{\"file_path\":\"subject.py\",\"line\":1}]}"
+  }
+}

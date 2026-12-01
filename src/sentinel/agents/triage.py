@@ -5,9 +5,10 @@ Triage Agent: Diff parsing, noise pre-filtering, full-file AST slicing, and trus
 import ast
 import fnmatch
 import re
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set
 
-from sentinel.config import default_config
+from sentinel.quality.index import RepositoryIndex
+from sentinel.runtime import get_active_config
 from sentinel.state import ASTSymbolScope, DiffHunk, PRReviewState, TrustZone
 
 
@@ -146,9 +147,15 @@ def classify_trust_zone(file_path: str, code_snippet: str) -> TrustZone:
     return TrustZone.INTERNAL_CORE
 
 
-def slice_ast_symbols(file_path: str, full_code: str, changed_lines: Set[int]) -> List[ASTSymbolScope]:
+def slice_ast_symbols(
+    file_path: str,
+    full_code: str,
+    changed_lines: Set[int],
+    *,
+    tree: Optional[ast.Module] = None,
+) -> List[ASTSymbolScope]:
     """
-    Parses the full head file into an AST, extracts enclosing symbols (functions, classes)
+    Parses the full head file into an AST (or reuses a pre-parsed tree), extracts enclosing symbols
     that intersect with changed lines (preserving decorators), and attaches relevant file-level imports.
     """
     symbols: List[ASTSymbolScope] = []
@@ -157,22 +164,22 @@ def slice_ast_symbols(file_path: str, full_code: str, changed_lines: Set[int]) -
 
     # Extract top-level imports first to provide context
     imports: List[str] = []
-    try:
-        tree = ast.parse(full_code)
-    except SyntaxError:
-        # If standard AST fails (e.g. non-python or syntax error), create a fallback scope
-        return [
-            ASTSymbolScope(
-                symbol_name=file_path.split("/")[-1],
-                symbol_type="file",
-                file_path=file_path,
-                start_line=1,
-                end_line=len(full_code.splitlines()),
-                code_snippet=full_code,
-                trust_zone=classify_trust_zone(file_path, full_code),
-                imports=[],
-            )
-        ]
+    if tree is None:
+        try:
+            tree = ast.parse(full_code)
+        except SyntaxError:
+            return [
+                ASTSymbolScope(
+                    symbol_name=file_path.split("/")[-1],
+                    symbol_type="file",
+                    file_path=file_path,
+                    start_line=1,
+                    end_line=len(full_code.splitlines()),
+                    code_snippet=full_code,
+                    trust_zone=classify_trust_zone(file_path, full_code),
+                    imports=[],
+                )
+            ]
 
     lines = full_code.splitlines()
 
@@ -246,18 +253,27 @@ def triage_agent_node(state: PRReviewState) -> Dict[str, Any]:
     all_hunks = parse_diff_hunks(diff_text)
 
     # Filter out ignored files (lockfiles, assets, minified)
+    config = get_active_config()
     filtered_hunks = [
         hunk for hunk in all_hunks
-        if not is_ignored_file(hunk.file_path, default_config.ignored_file_patterns)
+        if not is_ignored_file(hunk.file_path, config.ignored_file_patterns)
     ]
 
     changed_lines_map = extract_changed_line_numbers(filtered_hunks)
+    index = state.get("quality_index") or RepositoryIndex(head_files)
     all_symbols: List[ASTSymbolScope] = []
 
     for file_path, changed_lines in changed_lines_map.items():
+        if not file_path.endswith(".py"):
+            continue
         content = head_files.get(file_path, "")
         if content:
-            file_symbols = slice_ast_symbols(file_path, content, changed_lines)
+            file_symbols = slice_ast_symbols(
+                file_path,
+                content,
+                changed_lines,
+                tree=index.trees.get(file_path),
+            )[: config.max_symbols_per_file]
             all_symbols.extend(file_symbols)
 
     changed_files = list(changed_lines_map.keys())
@@ -266,6 +282,7 @@ def triage_agent_node(state: PRReviewState) -> Dict[str, Any]:
         "changed_files": changed_files,
         "hunks": filtered_hunks,
         "symbols": all_symbols,
+        "quality_index": index,
         "candidate_findings": [],  # initialize empty list for reducers
         "repro_tests": {},
         "verified_findings": [],

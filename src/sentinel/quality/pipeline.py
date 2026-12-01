@@ -2,11 +2,11 @@
 
 import json
 from sentinel.agents.triage import extract_changed_line_numbers, parse_diff_hunks
-from sentinel.config import default_config
 from sentinel.quality.analyzers import SPECIALISTS
 from sentinel.quality.baseline import compare_baseline
 from sentinel.quality.index import RepositoryIndex, digest
 from sentinel.quality.models import QualityFinding, QualityReview
+from sentinel.runtime import get_active_config
 
 
 def verify_evidence(index, finding) -> bool:
@@ -32,8 +32,9 @@ def analyze_quality(index, config):
 
 
 def quality_review_node(state):
+    config = get_active_config()
     index = state.get("quality_index") or RepositoryIndex(state.get("head_files", {}))
-    findings = analyze_quality(index, default_config)
+    findings = analyze_quality(index, config)
     limitations = [
         "Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.",
         "Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.",
@@ -46,19 +47,20 @@ def quality_review_node(state):
         (e.location.file_path, e.location.start_line) in legacy for e in f.evidence))]
     repository = state.get("repository_inventory")
     if repository is None:
-        changed = extract_changed_line_numbers(parse_diff_hunks(state.get("diff", "")))
+        hunks = state.get("hunks") or parse_diff_hunks(state.get("diff", ""))
+        changed = extract_changed_line_numbers(hunks)
         findings = [f for f in findings if any(any(
             e.location.start_line <= line <= e.location.end_line for line in changed.get(e.location.file_path, set())) for e in f.evidence)]
         base = RepositoryIndex(state.get("base_files", {}))
-        previous = {f.fingerprint for f in analyze_quality(base, default_config)}
+        previous = {f.fingerprint for f in analyze_quality(base, config)}
         findings = [f for f in findings if f.fingerprint not in previous]
         limitations.append("PR quality checks use only supplied base/head files and changed locations. Missing surrounding modules limit cross-file analysis; absent base files prevent a full regression comparison.")
-    capped = len(findings) > default_config.quality_max_findings
+    capped = len(findings) > config.quality_max_findings
     if capped:
-        limitations.append(f"Finding budget reached: retained {default_config.quality_max_findings} of {len(findings)} quality observations.")
-        findings = findings[:default_config.quality_max_findings]
+        limitations.append(f"Finding budget reached: retained {config.quality_max_findings} of {len(findings)} quality observations.")
+        findings = findings[:config.quality_max_findings]
     limitations.extend(f"Could not index {path}: {error}" for path, error in index.errors.items())
-    policy = {"rules_version": 1, **{k: v for k, v in default_config.model_dump().items() if k.startswith("quality_")}}
+    policy = {"rules_version": 1, **{k: v for k, v in config.model_dump().items() if k.startswith("quality_")}}
     review = QualityReview(
         snapshot_id=index.snapshot_id, policy_id=digest(json.dumps(policy, sort_keys=True)),
         analyzed_files=sorted(index.trees), specialists=list(SPECIALISTS), findings=findings,

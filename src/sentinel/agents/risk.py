@@ -5,8 +5,10 @@ public perimeter exposure, and missing test coverage risks.
 
 import ast
 from typing import Any, Dict, List, Optional, Tuple
-import uuid
 
+from sentinel.quality.index import compute_cyclomatic_complexity
+from sentinel.runtime import get_active_config
+from sentinel.snapshot import is_test_file
 from sentinel.state import (
     ASTSymbolScope,
     Finding,
@@ -30,28 +32,7 @@ def compute_symbol_cyclomatic_complexity(symbol: ASTSymbolScope) -> int:
         tree = ast.parse(symbol.code_snippet)
     except SyntaxError:
         return 1
-
-    complexity = 1
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.If, ast.While, ast.For, ast.AsyncFor)):
-            complexity += 1
-        elif isinstance(node, ast.ExceptHandler):
-            complexity += 1
-        elif isinstance(node, ast.BoolOp):
-            # Each 'and' / 'or' adds a decision branch
-            complexity += len(node.values) - 1
-
-    return complexity
-
-
-def is_test_file(path: str) -> bool:
-    """Identifies whether a file path belongs to a test suite."""
-    norm = path.replace("\\", "/").lower()
-    parts = norm.split("/")
-    filename = parts[-1]
-    in_test_dir = any(p in ["tests", "test", "__tests__"] for p in parts[:-1])
-    is_test_filename = filename.startswith("test_") or filename.endswith("_test.py") or filename == "test.py"
-    return in_test_dir or is_test_filename
+    return compute_cyclomatic_complexity(tree, include_nested=True)
 
 
 def compute_churn(hunks: List[Any]) -> int:
@@ -89,7 +70,8 @@ def evaluate_pr_risk(
     perimeter_count = len(perimeter_symbols)
 
     # 4. Determine overall PR Review effort
-    if total_churn > 500 or (perimeter_count > 0 and not has_test_coverage) or (total_complexity > 10 and not has_test_coverage):
+    churn_budget = get_active_config().max_pr_churn_lines
+    if total_churn > min(500, churn_budget) or (perimeter_count > 0 and not has_test_coverage) or (total_complexity > 10 and not has_test_coverage):
         risk_level = RiskLevel.HIGH
     elif total_complexity > 5 or total_churn > 150:
         risk_level = RiskLevel.MEDIUM

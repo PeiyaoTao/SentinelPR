@@ -40,3 +40,43 @@ def test_full_review_flow_catches_mutable_default(sample_python_diff, sample_hea
     assert len(report.inline_comments) >= 1
     assert report.inline_comments[0]["path"] == "services/user_service.py"
     assert "SentinelPR" in report.summary_markdown
+    assert final_state.get("quality_index") is not None
+    assert any(event["node"] == "triage" for event in final_state.get("trace", []))
+
+
+def test_empty_symbols_short_circuits_workers():
+    diff = "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-old\n+new\n"
+    res = review_pr(diff=diff, head_files={"README.md": "new\n"})
+    nodes = [e["node"] for e in res["trace"]]
+    assert "triage" in nodes and "quality" in nodes
+    assert "logic" not in nodes and "security" not in nodes and "test_synthesizer" not in nodes
+
+
+def test_internal_core_bypasses_security_unless_sensitive_token_present():
+    clean_internal_diff = (
+        "diff --git a/domain/math_ops.py b/domain/math_ops.py\n"
+        "--- a/domain/math_ops.py\n"
+        "+++ b/domain/math_ops.py\n"
+        "@@ -1,2 +1,3 @@\n def add(a: int, b: int) -> int:\n+    # comment\n     return a + b\n"
+    )
+    res_clean = review_pr(
+        diff=clean_internal_diff,
+        head_files={"domain/math_ops.py": "def add(a: int, b: int) -> int:\n    # comment\n    return a + b\n"},
+    )
+    nodes_clean = [e["node"] for e in res_clean["trace"]]
+    assert "logic" in nodes_clean
+    assert "security" not in nodes_clean
+
+    secret_internal_diff = (
+        "diff --git a/domain/config_helper.py b/domain/config_helper.py\n"
+        "--- a/domain/config_helper.py\n"
+        "+++ b/domain/config_helper.py\n"
+        "@@ -1,2 +1,3 @@\n def get_val():\n+    api_key = 'aDifferentCredential123456'\n     return 1\n"
+    )
+    res_secret = review_pr(
+        diff=secret_internal_diff,
+        head_files={"domain/config_helper.py": "def get_val():\n    api_key = 'aDifferentCredential123456'\n    return 1\n"},
+    )
+    nodes_secret = [e["node"] for e in res_secret["trace"]]
+    assert "security" in nodes_secret
+    assert any(f.category == FindingCategory.SECURITY for f in res_secret["verified_findings"])

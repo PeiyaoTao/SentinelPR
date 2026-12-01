@@ -27,10 +27,10 @@ The initial offline run reports 3 matched defect leads, 2 unexpected alerts and 
 ## Compare changes or models
 
 ```sh
-python -m sentinel.harness.behavior_eval --compare sentinel-artifacts/behavior-baseline.json --output sentinel-artifacts/behavior-next.json
+python -m sentinel.harness.behavior_eval --compare benchmarks/behavior-baseline.json --fail-on-regression --output sentinel-artifacts/behavior-next.json
 ```
 
-Comparison rejects changed datasets and records metric deltas and configuration differences. Different settings are flagged as a confounded comparison. A benchmark command completing is not a passing quality threshold; inspect false positives, misses and individual reports.
+Comparison rejects changed datasets and records metric deltas and configuration differences. Different settings are flagged as a confounded comparison, and `--fail-on-regression` exits non-zero when recall drops, unexpected alerts increase, or operational failures rise. The repository tracks [benchmarks/behavior-baseline.json](../benchmarks/behavior-baseline.json) alongside [benchmarks/quality-eval-replay.json](../benchmarks/quality-eval-replay.json), both enforced in [ci.yml](../.github/workflows/ci.yml) on pull requests and pushes to `main`. A benchmark command completing is not a passing quality threshold on live models; inspect false positives, misses and individual reports.
 
 Model evaluation is opt-in after configuring a provider:
 

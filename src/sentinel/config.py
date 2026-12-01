@@ -2,12 +2,23 @@
 Configuration and settings for SentinelPR.
 """
 
-from typing import List
-from pydantic import BaseModel, Field
+import os
+from typing import Any, List, Optional, Tuple
+from pydantic import BaseModel, ConfigDict, Field
+
+
+PROVIDER_ENDPOINTS = {
+    "deepseek": "https://api.deepseek.com/v1",
+    "openai": "https://api.openai.com/v1",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "ollama": "http://localhost:11434/v1",
+}
 
 
 class SentinelConfig(BaseModel):
-    """System-wide configuration for LLMs, sandboxing, and token control."""
+    """Immutable system-wide configuration for LLMs, sandboxing, and token control."""
+
+    model_config = ConfigDict(frozen=True)
 
     # Model & Provider Configuration
     provider: str = Field(
@@ -34,15 +45,16 @@ class SentinelConfig(BaseModel):
         default=0.1,
         description="Sampling temperature for LLM review consistency.",
     )
-    llm_timeout_seconds: int = Field(
-        default=180, gt=0,
+    llm_timeout_seconds: float = Field(
+        default=180.0, gt=0,
         description="Timeout in seconds for LLM generation requests (useful for large local models).",
     )
 
-    llm_review_seconds: int = Field(default=600, gt=0)
+    llm_review_seconds: float = Field(default=600.0, gt=0)
     llm_max_output_tokens: int = Field(default=8192, gt=0)
     llm_review_output_tokens: int = Field(default=65536, gt=0)
     llm_cache_dir: str = ""
+    llm_max_evidence_rounds: int = Field(default=1, ge=0, le=2)
 
     # Optional contextual criticism; model decisions never establish proof.
     llm_critic_enabled: bool = True
@@ -81,16 +93,16 @@ class SentinelConfig(BaseModel):
 
     # Sandboxing & Test Verification
     sandbox_timeout_seconds: int = Field(
-        default=5,
+        default=5, gt=0,
         description="Execution timeout for dynamic reproduction test scripts.",
     )
     max_test_repair_attempts: int = Field(
-        default=1,
-        description="Number of reflection retries if test runner encounters ENV_SETUP_ERROR.",
+        default=1, ge=0, le=2,
+        description="Number of reflection retries if test runner encounters setup/execution error.",
     )
-    use_docker: bool = Field(
-        default=False,
-        description="Whether to run tests in Docker container (recommended for production CI).",
+    sandbox_image: str = Field(
+        default="sentinel-checks:local",
+        description="Prepared offline container image used for sandboxed reproductions.",
     )
 
     # Noise Pre-Filter Patterns (Files to ignore from LLM review)
@@ -120,80 +132,146 @@ class SentinelConfig(BaseModel):
         ]
     )
 
+    @classmethod
+    def from_env(cls) -> "SentinelConfig":
+        return load_config_from_env()
+
+    def offline(self) -> "SentinelConfig":
+        """Return an explicit offline heuristics copy without mutating shared state."""
+        return self.model_copy(update={"provider": "heuristics"})
+
+    def with_overrides(self, **updates: Any) -> "SentinelConfig":
+        """Return a validated copy with updated configuration fields."""
+        values = self.model_dump()
+        values.update({k: v for k, v in updates.items() if v is not None})
+        return SentinelConfig.model_validate(values)
+
 
 def load_config_from_env() -> SentinelConfig:
-    import os
-    cfg = SentinelConfig()
+    values: dict[str, Any] = SentinelConfig().model_dump()
     provider = os.getenv("SENTINEL_LLM_PROVIDER")
     deepseek_key = os.getenv("DEEPSEEK_API_KEY")
     openai_key = os.getenv("OPENAI_API_KEY")
     gemini_key = os.getenv("GEMINI_API_KEY")
 
+    resolved_provider = values["provider"]
     if provider:
-        cfg.provider = provider.lower()
+        resolved_provider = provider.lower()
     elif deepseek_key:
-        cfg.provider = "deepseek"
+        resolved_provider = "deepseek"
     elif openai_key:
-        cfg.provider = "openai"
+        resolved_provider = "openai"
     elif gemini_key:
-        cfg.provider = "gemini"
+        resolved_provider = "gemini"
+    values["provider"] = resolved_provider
 
     # Set provider-specific defaults
-    if cfg.provider == "deepseek":
-        cfg.api_key = deepseek_key or (os.getenv("SENTINEL_API_KEY") or "")
-        cfg.base_url = "https://api.deepseek.com/v1"
-        cfg.fast_model = "deepseek-chat"
-        cfg.frontier_model = "deepseek-chat"
-    elif cfg.provider == "openai":
-        cfg.api_key = openai_key or (os.getenv("SENTINEL_API_KEY") or "")
-        cfg.base_url = "https://api.openai.com/v1"
-        cfg.fast_model = "gpt-4o-mini"
-        cfg.frontier_model = "gpt-4o"
-    elif cfg.provider == "gemini":
-        cfg.api_key = gemini_key or (os.getenv("SENTINEL_API_KEY") or "")
-        cfg.fast_model = "gemini-2.0-flash"
-        cfg.frontier_model = "gemini-2.0-flash"
+    if resolved_provider == "deepseek":
+        values["api_key"] = deepseek_key or (os.getenv("SENTINEL_API_KEY") or "")
+        values["base_url"] = PROVIDER_ENDPOINTS["deepseek"]
+        values["fast_model"] = "deepseek-chat"
+        values["frontier_model"] = "deepseek-chat"
+    elif resolved_provider == "openai":
+        values["api_key"] = openai_key or (os.getenv("SENTINEL_API_KEY") or "")
+        values["base_url"] = PROVIDER_ENDPOINTS["openai"]
+        values["fast_model"] = "gpt-4o-mini"
+        values["frontier_model"] = "gpt-4o"
+    elif resolved_provider == "gemini":
+        values["api_key"] = gemini_key or (os.getenv("SENTINEL_API_KEY") or "")
+        values["base_url"] = PROVIDER_ENDPOINTS["gemini"]
+        values["fast_model"] = "gemini-2.0-flash"
+        values["frontier_model"] = "gemini-2.0-flash"
 
     critic_setting = os.getenv("SENTINEL_LLM_CRITIC")
     if critic_setting is not None:
         if critic_setting.lower() not in {"true", "false"}:
             raise ValueError("SENTINEL_LLM_CRITIC must be true or false")
-        cfg.llm_critic_enabled = critic_setting.lower() == "true"
+        values["llm_critic_enabled"] = critic_setting.lower() == "true"
 
     quality_setting = os.getenv("SENTINEL_LLM_QUALITY")
     if quality_setting is not None:
         if quality_setting.lower() not in {"true", "false"}:
             raise ValueError("SENTINEL_LLM_QUALITY must be true or false")
-        cfg.llm_quality_enabled = quality_setting.lower() == "true"
-    for env, field in (("SENTINEL_QUALITY_MAX_GROUPS", "llm_quality_max_groups"),
-                       ("SENTINEL_QUALITY_CONTEXT_CHARS", "llm_quality_context_chars")):
-        if env in os.environ:
-            values = cfg.model_dump()
-            values[field] = int(os.environ[env])
-            cfg = SentinelConfig.model_validate(values)
+        values["llm_quality_enabled"] = quality_setting.lower() == "true"
 
-    for env, field in (("SENTINEL_LLM_TIMEOUT_SECONDS", "llm_timeout_seconds"),
-                       ("SENTINEL_LLM_REVIEW_SECONDS", "llm_review_seconds"),
-                       ("SENTINEL_LLM_MAX_OUTPUT_TOKENS", "llm_max_output_tokens"),
-                       ("SENTINEL_LLM_REVIEW_OUTPUT_TOKENS", "llm_review_output_tokens")):
+    for env, field in (
+        ("SENTINEL_QUALITY_MAX_GROUPS", "llm_quality_max_groups"),
+        ("SENTINEL_QUALITY_CONTEXT_CHARS", "llm_quality_context_chars"),
+        ("SENTINEL_LLM_MAX_OUTPUT_TOKENS", "llm_max_output_tokens"),
+        ("SENTINEL_LLM_REVIEW_OUTPUT_TOKENS", "llm_review_output_tokens"),
+        ("SENTINEL_LLM_MAX_EVIDENCE_ROUNDS", "llm_max_evidence_rounds"),
+    ):
         if env in os.environ:
-            values = cfg.model_dump()
             values[field] = int(os.environ[env])
-            cfg = SentinelConfig.model_validate(values)
-    cfg.llm_cache_dir = os.getenv("SENTINEL_LLM_CACHE_DIR", "")
+
+    for env, field in (
+        ("SENTINEL_LLM_TIMEOUT_SECONDS", "llm_timeout_seconds"),
+        ("SENTINEL_LLM_REVIEW_SECONDS", "llm_review_seconds"),
+    ):
+        if env in os.environ:
+            values[field] = float(os.environ[env])
+
+    values["llm_cache_dir"] = os.getenv("SENTINEL_LLM_CACHE_DIR", "")
+    if os.getenv("SENTINEL_SANDBOX_IMAGE"):
+        values["sandbox_image"] = os.environ["SENTINEL_SANDBOX_IMAGE"]
 
     # Explicit environment overrides always take precedence
     if os.getenv("SENTINEL_API_KEY"):
-        cfg.api_key = os.environ["SENTINEL_API_KEY"]
+        values["api_key"] = os.environ["SENTINEL_API_KEY"]
     if os.getenv("SENTINEL_BASE_URL"):
-        cfg.base_url = os.environ["SENTINEL_BASE_URL"]
+        values["base_url"] = os.environ["SENTINEL_BASE_URL"]
     if os.getenv("FAST_MODEL"):
-        cfg.fast_model = os.environ["FAST_MODEL"]
+        values["fast_model"] = os.environ["FAST_MODEL"]
     if os.getenv("FRONTIER_MODEL"):
-        cfg.frontier_model = os.environ["FRONTIER_MODEL"]
+        values["frontier_model"] = os.environ["FRONTIER_MODEL"]
 
-    return cfg
+    return SentinelConfig.model_validate(values)
 
 
-# Singleton default config instance initialized from environment
+def resolve_llm_credentials(
+    provider: Optional[str] = None,
+    base_url: Optional[str] = None,
+    api_key: Optional[str] = None,
+    model: Optional[str] = None,
+    config: Optional[SentinelConfig] = None,
+) -> Tuple[str, str, str, str]:
+    """
+    Consolidates provider, endpoint, model, and credentials atomically.
+    Prevents cross-provider credential contamination (e.g. Gemini selecting OpenAI key).
+    """
+    active = config or default_config
+    if config is not None:
+        resolved_provider = (provider or config.provider).lower()
+    else:
+        resolved_provider = (provider or os.getenv("SENTINEL_LLM_PROVIDER") or active.provider).lower()
+
+    if api_key:
+        resolved_key = api_key
+    elif os.getenv("SENTINEL_API_KEY"):
+        resolved_key = os.environ["SENTINEL_API_KEY"]
+    elif resolved_provider == "deepseek":
+        resolved_key = os.getenv("DEEPSEEK_API_KEY", active.api_key)
+    elif resolved_provider == "openai":
+        resolved_key = os.getenv("OPENAI_API_KEY", active.api_key)
+    elif resolved_provider == "gemini":
+        resolved_key = os.getenv("GEMINI_API_KEY", active.api_key)
+    else:
+        resolved_key = active.api_key
+
+    if base_url:
+        resolved_base_url = base_url
+    elif os.getenv("SENTINEL_BASE_URL"):
+        resolved_base_url = os.environ["SENTINEL_BASE_URL"]
+    elif resolved_provider in PROVIDER_ENDPOINTS and (
+        "localhost" in active.base_url or resolved_provider != active.provider
+    ):
+        resolved_base_url = PROVIDER_ENDPOINTS[resolved_provider]
+    else:
+        resolved_base_url = active.base_url
+
+    resolved_model = model or active.fast_model
+    return resolved_provider, resolved_base_url, resolved_key, resolved_model
+
+
+# Frozen default config instance initialized from environment
 default_config = load_config_from_env()

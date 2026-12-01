@@ -10,9 +10,10 @@ SentinelPR combines deterministic code rules, an evidence gate, contextual model
 - Checks selected logic, security, defensive-code, architecture, redundancy, performance, readability, and maintainability patterns.
 - Uses optional LLM review to evaluate candidates and recommend a change, keep an implementation, or explain missing context.
 - Can run linting, type checking, tests, builds, dependency auditing, and secret scanning.
-- Exports offline HTML reports and review packets for your existing coding agent.
-- Includes a labelled offline benchmark with explicit false-positive and missed-defect metrics.
-- Supports automatic PR reviews and manual repository audits through GitHub Actions.
+- Exports offline HTML reports, JSONL execution traces, and review packets for your existing coding agent.
+- Exposes a zero-dependency local `stdio` MCP server (`python -m sentinel.mcp_server`) for direct coding-agent integration, plus optional read-only external MCP context injection.
+- Includes a labelled offline benchmark with explicit false-positive and missed-defect metrics enforced in CI.
+- Supports automatic PR reviews, manual repository audits, and eval-gated CI through GitHub Actions.
 
 Python is the supported code-analysis language. Checks have limited scope; a clean result does not establish that a project is defect-free or ready for production. See [report interpretation](docs/reports.md).
 
@@ -64,6 +65,7 @@ python -m sentinel.cli --repo . --provider heuristics --checks all --markdown re
 
 Use the maintained workflow files:
 
+- [Eval-gated CI](.github/workflows/ci.yml)
 - [Automatic PR review](.github/workflows/sentinel_review.yml)
 - [Manual repository audit](.github/workflows/sentinel_repo_audit.yml)
 
@@ -82,6 +84,8 @@ Use the maintained workflow files:
 | Measure current detection behavior | [Benchmarking](docs/benchmarking.md) |
 | Review with an existing coding agent | [Delegation](docs/delegation.md) |
 | Develop, test, and compare advice models | [Development](docs/development.md) |
+| Architecture, harness, orchestration, and MCP roadmap (Phases 1–4 implemented) | [Roadmap](docs/roadmap.md) |
+| Domain glossary and architecture decision records | [Glossary](GLOSSARY.md) · [ADRs](docs/adr/0001-subprocess-llm-transport.md) |
 
 The workflow files are the source of truth for YAML configuration. The guides explain their behavior rather than duplicating their contents.
 

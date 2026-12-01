@@ -12,13 +12,13 @@ from sentinel import cli
 from sentinel.agents.project import _project_context
 from sentinel.config import SentinelConfig, default_config
 from sentinel.graph import review_repository
+from sentinel.llm import ReplayTransport
 from sentinel.repository import collect_repository, repository_symbols
 from sentinel.state import FindingCategory, ReviewOutcome, TrustZone
 
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
-    monkeypatch.setattr(default_config, "provider", "heuristics")
     monkeypatch.setenv("SENTINEL_LLM_PROVIDER", "heuristics")
 
 
@@ -165,40 +165,44 @@ def test_test_filename_presence_is_not_substring_match(tmp_path):
     assert any(a.title == "Establish a regression-test baseline" for a in report.project_assessment.advice)
 
 
-def test_model_assessment_is_grounded_advisory_and_bounded(tmp_path, monkeypatch):
+def test_model_assessment_is_grounded_advisory_and_bounded(tmp_path):
     write(tmp_path, "core.py", "def add(a, b): return a + b\n")
-    monkeypatch.setattr(default_config, "provider", "ollama")
-    client = Mock()
-    client.complete.return_value = json.dumps({
-        "summary": "The inspected helper is small; delivery validation needs attention.",
-        "advice": [{"title": "Specify the input contract", "priority": "medium", "rationale": "The helper has no annotations.", "recommendation": "Document accepted operands.", "evidence": ["core.py"]}],
-    })
-    monkeypatch.setattr("sentinel.agents.project.get_llm_client", lambda **kwargs: client)
-    state = review_repository(tmp_path)
+    cfg = SentinelConfig(provider="ollama")
+    reply = {
+        "choices": [{
+            "finish_reason": "stop",
+            "message": {
+                "content": json.dumps({
+                    "summary": "The inspected helper is small; delivery validation needs attention.",
+                    "advice": [{"title": "Specify the input contract", "priority": "medium", "rationale": "The helper has no annotations.", "recommendation": "Document accepted operands.", "evidence": ["core.py"]}],
+                })
+            },
+        }]
+    }
+    transport = ReplayTransport([reply])
+    state = review_repository(tmp_path, config=cfg, transport=transport)
     report = state["consolidated_report"]
     assert report.review_outcome == ReviewOutcome.CLEAN
     assert report.project_assessment.advice[-1].source in {"heuristic", "llm"}
     assert any(a.source == "llm" for a in report.project_assessment.advice)
     assert "Specify the input contract" in report.summary_markdown
     assert report.sarif_json["runs"][0]["results"] == []
-    messages = client.complete.call_args.args[0]
+    messages = transport.requests[0]["payload"]["messages"]
     assert messages[0]["role"] == "system"
     assert "untrusted data" in messages[0]["content"]
     assert len(messages[1]["content"]) <= default_config.repository_llm_context_chars
-    assert client.complete.call_count == 1
+    assert len(transport.requests) == 1
     payload, included = _project_context(state, 1000)
     assert len(payload) <= 1000
     assert included == ["core.py"]
 
 
 @pytest.mark.parametrize("response", ["not json", '{"summary":"ok","advice":[{"title":"fake","priority":"high","rationale":"fake","recommendation":"fake","evidence":["absent.py"]}]}'])
-def test_invalid_model_evidence_is_disclosed_not_published(tmp_path, monkeypatch, response):
+def test_invalid_model_evidence_is_disclosed_not_published(tmp_path, response):
     write(tmp_path, "core.py", "value = 1\n")
-    monkeypatch.setattr(default_config, "provider", "ollama")
-    client = Mock()
-    client.complete.return_value = response
-    monkeypatch.setattr("sentinel.agents.project.get_llm_client", lambda **kwargs: client)
-    report = review_repository(tmp_path)["consolidated_report"]
+    cfg = SentinelConfig(provider="ollama")
+    transport = ReplayTransport([{"choices": [{"finish_reason": "stop", "message": {"content": response}}]}])
+    report = review_repository(tmp_path, config=cfg, transport=transport)["consolidated_report"]
     assert report.project_assessment.llm_summary is None
     assert all(a.source == "heuristic" for a in report.project_assessment.advice)
     assert "Model assessment unavailable" in report.summary_markdown
