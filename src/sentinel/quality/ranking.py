@@ -33,6 +33,17 @@ def ranked_recommendations(items: list[ContextualAdvice]) -> list[ContextualAdvi
     return sorted(candidates, key=key)
 
 
+def high_signal_recommendations(items: list[ContextualAdvice]) -> list[ContextualAdvice]:
+    """Filter ranked recommendations to high-signal items suitable for top-level PR summary comments."""
+    return [
+        item
+        for item in ranked_recommendations(items)
+        if item.decision is not None
+        and item.decision.confidence == "high"
+        and ("high" in (item.decision.impact, item.decision.benefit))
+    ]
+
+
 def review_selection(groups, index):
     """Known source relationships prioritize context retrieval; unresolved reach is unknown."""
     priorities = {"high": 0, "medium": 1, "low": 2}

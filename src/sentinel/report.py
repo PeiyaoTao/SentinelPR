@@ -8,7 +8,7 @@ from typing import Any, Optional
 from urllib.parse import quote
 
 from sentinel.checks.models import ValidationReport
-from sentinel.quality.ranking import ranked_recommendations
+from sentinel.quality.ranking import high_signal_recommendations, ranked_recommendations
 from sentinel.quality.render import append_quality_sarif, render_quality
 from sentinel.state import (
     ConsolidatedReport,
@@ -460,7 +460,7 @@ def render_pr_summary(report: ConsolidatedReport, head: str, artifact_url: Optio
             lines += [f"{len(report.out_of_hunk_notes) - 5} more in the full report."]
     review = report.quality_review
     if review:
-        advice = ranked_recommendations(review.contextual_advice)
+        advice = high_signal_recommendations(review.contextual_advice)
         if advice:
             lines += ["### Optional improvements", ""]
             for item in advice[:3]:

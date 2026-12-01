@@ -83,3 +83,50 @@ def test_github_summary_does_not_duplicate_inventory_or_hide_coverage():
     assert "https://github.com/o/r/actions/runs/1" in text
     assert "Very long full evidence" not in text
     assert len(report.summary_markdown) > 100000
+
+
+def test_github_summary_filters_low_signal_optional_improvements():
+    from sentinel.quality.models import AdviceCitation, AdviceDecision, ContextualAdvice
+
+    def _rec(subject: str, *, impact: str, benefit: str, confidence: str) -> ContextualAdvice:
+        return ContextualAdvice(
+            fingerprints=[subject],
+            subject=subject,
+            status="reviewed",
+            decision=AdviceDecision(
+                disposition="recommend",
+                rationale="Clear improvement.",
+                recommendation=f"Refactor {subject}.",
+                impact=impact,
+                impact_reason="Affects caller testability.",
+                benefit=benefit,
+                benefit_reason="Improves boundary isolation.",
+                confidence=confidence,
+                evidence=[AdviceCitation(file_path="app.py", line=1)],
+            ),
+        )
+
+    medium_only = _rec("app.medium", impact="medium", benefit="medium", confidence="high")
+    low_conf = _rec("app.lowconf", impact="high", benefit="high", confidence="medium")
+    review_low_signal = QualityReview(
+        snapshot_id="abc",
+        policy_id="test",
+        analyzed_files=["app.py"],
+        specialists=["maintainability"],
+        contextual_advice=[medium_only, low_conf],
+    )
+    summary_clean = render_pr_summary(ConsolidatedReport(quality_review=review_low_signal), "abcd")
+    assert "### Optional improvements" not in summary_clean
+
+    high_signal = _rec("app.high", impact="medium", benefit="high", confidence="high")
+    review_with_high = QualityReview(
+        snapshot_id="abc",
+        policy_id="test",
+        analyzed_files=["app.py"],
+        specialists=["maintainability"],
+        contextual_advice=[medium_only, high_signal],
+    )
+    summary_high = render_pr_summary(ConsolidatedReport(quality_review=review_with_high), "abcd")
+    assert "### Optional improvements" in summary_high
+    assert "app.high" in summary_high
+    assert "app.medium" not in summary_high
