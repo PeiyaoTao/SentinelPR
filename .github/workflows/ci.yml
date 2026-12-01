@@ -47,3 +47,7 @@ jobs:
       - name: Quality advice replay verification
         run: |
           python -m sentinel.harness.quality_eval --responses benchmarks/quality-eval-replay.json --output sentinel-artifacts/quality-ci.json
+
+      - name: AACR-Bench Python PR sample replay gate
+        run: |
+          python -m sentinel.harness.aacr_eval --dataset benchmarks/aacr-python-sample.json --responses benchmarks/aacr-python-replay.json --output sentinel-artifacts/aacr-ci.json

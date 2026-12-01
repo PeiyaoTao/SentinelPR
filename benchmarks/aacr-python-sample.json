@@ -1,0 +1,110 @@
+[
+  {
+    "id": "aacr-py-01-off-by-one",
+    "repo": "sample/paginator",
+    "language": "python",
+    "diff": "diff --git a/domain/paginator.py b/domain/paginator.py\n--- a/domain/paginator.py\n+++ b/domain/paginator.py\n@@ -1,4 +1,5 @@\n def last_item(items: list[str]) -> str:\n     if not items:\n         return \"\"\n-    return items[len(items) - 1]\n+    return items[len(items)]\n",
+    "base_files": {
+      "domain/paginator.py": "def last_item(items: list[str]) -> str:\n    if not items:\n        return \"\"\n    return items[len(items) - 1]\n"
+    },
+    "head_files": {
+      "domain/paginator.py": "def last_item(items: list[str]) -> str:\n    if not items:\n        return \"\"\n    return items[len(items)]\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "domain/paginator.py",
+        "line": 4,
+        "category": "LOGIC",
+        "description": "IndexError: indexing at len(items) instead of len(items) - 1"
+      }
+    ]
+  },
+  {
+    "id": "aacr-py-02-cross-file-none",
+    "repo": "sample/auth",
+    "language": "python",
+    "diff": "diff --git a/clients/profile_client.py b/clients/profile_client.py\n--- a/clients/profile_client.py\n+++ b/clients/profile_client.py\n@@ -1,3 +1,5 @@\n-def fetch_role(user_id: str) -> str:\n-    return \"guest\"\n+def fetch_role(user_id: str) -> str | None:\n+    if not user_id:\n+        return None\n+    return \"member\"\ndiff --git a/services/auth_check.py b/services/auth_check.py\n--- a/services/auth_check.py\n+++ b/services/auth_check.py\n@@ -1,4 +1,5 @@\n from clients.profile_client import fetch_role\n \n def is_admin(user_id: str) -> bool:\n-    return fetch_role(user_id).lower() == \"admin\"\n+    role = fetch_role(user_id)\n+    return role.lower() == \"admin\"\n",
+    "base_files": {
+      "clients/profile_client.py": "def fetch_role(user_id: str) -> str:\n    return \"guest\"\n",
+      "services/auth_check.py": "from clients.profile_client import fetch_role\n\ndef is_admin(user_id: str) -> bool:\n    return fetch_role(user_id).lower() == \"admin\"\n"
+    },
+    "head_files": {
+      "clients/profile_client.py": "def fetch_role(user_id: str) -> str | None:\n    if not user_id:\n        return None\n    return \"member\"\n",
+      "services/auth_check.py": "from clients.profile_client import fetch_role\n\ndef is_admin(user_id: str) -> bool:\n    role = fetch_role(user_id)\n    return role.lower() == \"admin\"\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "services/auth_check.py",
+        "line": 5,
+        "category": "LOGIC",
+        "description": "AttributeError when fetch_role returns None"
+      }
+    ]
+  },
+  {
+    "id": "aacr-py-03-sql-injection",
+    "repo": "sample/search",
+    "language": "python",
+    "diff": "diff --git a/api/search.py b/api/search.py\n--- a/api/search.py\n+++ b/api/search.py\n@@ -1,2 +1,4 @@\n def find_user(cursor, username: str):\n-    return cursor.execute(\"SELECT * FROM users WHERE name = %s\", (username,))\n+    query = f\"SELECT * FROM users WHERE name = '{username}'\"\n+    return cursor.execute(f\"SELECT * FROM users WHERE name = '{username}'\")\n",
+    "base_files": {
+      "api/search.py": "def find_user(cursor, username: str):\n    return cursor.execute(\"SELECT * FROM users WHERE name = %s\", (username,))\n"
+    },
+    "head_files": {
+      "api/search.py": "def find_user(cursor, username: str):\n    query = f\"SELECT * FROM users WHERE name = '{username}'\"\n    return cursor.execute(f\"SELECT * FROM users WHERE name = '{username}'\")\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "api/search.py",
+        "line": 3,
+        "category": "SECURITY",
+        "description": "SQL injection via f-string passed to cursor.execute"
+      }
+    ]
+  },
+  {
+    "id": "aacr-py-04-mutable-default",
+    "repo": "sample/cart",
+    "language": "python",
+    "diff": "diff --git a/services/cart.py b/services/cart.py\n--- a/services/cart.py\n+++ b/services/cart.py\n@@ -1,4 +1,4 @@\n-def add_item(item: str, bucket: list[str] | None = None) -> list[str]:\n-    bucket = [] if bucket is None else bucket\n+def add_item(item: str, bucket: list[str] = []) -> list[str]:\n     bucket.append(item)\n     return bucket\n",
+    "base_files": {
+      "services/cart.py": "def add_item(item: str, bucket: list[str] | None = None) -> list[str]:\n    bucket = [] if bucket is None else bucket\n    bucket.append(item)\n    return bucket\n"
+    },
+    "head_files": {
+      "services/cart.py": "def add_item(item: str, bucket: list[str] = []) -> list[str]:\n    bucket.append(item)\n    return bucket\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "services/cart.py",
+        "line": 1,
+        "category": "LOGIC",
+        "description": "Mutable default list argument shared across calls"
+      }
+    ]
+  },
+  {
+    "id": "aacr-py-05-clean-internal-refactor",
+    "repo": "sample/billing",
+    "language": "python",
+    "diff": "diff --git a/domain/discount.py b/domain/discount.py\n--- a/domain/discount.py\n+++ b/domain/discount.py\n@@ -1,3 +1,4 @@\n def apply_rate(amount: int, rate_pct: int) -> int:\n+    bounded = max(0, min(100, rate_pct))\n-    return amount * (100 - rate_pct) // 100\n+    return amount * (100 - bounded) // 100\n",
+    "base_files": {
+      "domain/discount.py": "def apply_rate(amount: int, rate_pct: int) -> int:\n    return amount * (100 - rate_pct) // 100\n"
+    },
+    "head_files": {
+      "domain/discount.py": "def apply_rate(amount: int, rate_pct: int) -> int:\n    bounded = max(0, min(100, rate_pct))\n    return amount * (100 - bounded) // 100\n"
+    },
+    "ground_truth": []
+  },
+  {
+    "id": "aacr-py-06-clean-perimeter-validation",
+    "repo": "sample/orders",
+    "language": "python",
+    "diff": "diff --git a/api/orders.py b/api/orders.py\n--- a/api/orders.py\n+++ b/api/orders.py\n@@ -1,2 +1,5 @@\n def create_order(payload: dict) -> int:\n+    if not isinstance(payload, dict) or \"qty\" not in payload:\n+        raise ValueError(\"qty required\")\n+    qty = int(payload[\"qty\"])\n     return max(1, int(payload.get(\"qty\", 1)))\n",
+    "base_files": {
+      "api/orders.py": "def create_order(payload: dict) -> int:\n    return max(1, int(payload.get(\"qty\", 1)))\n"
+    },
+    "head_files": {
+      "api/orders.py": "def create_order(payload: dict) -> int:\n    if not isinstance(payload, dict) or \"qty\" not in payload:\n        raise ValueError(\"qty required\")\n    qty = int(payload[\"qty\"])\n    return max(1, int(payload.get(\"qty\", 1)))\n"
+    },
+    "ground_truth": []
+  }
+]

@@ -55,7 +55,7 @@ The labels are small, subjective reference judgments. Matching a disposition and
 | Responsibility | Source |
 | --- | --- |
 | CLI and graph entry points | [cli.py](../src/sentinel/cli.py), [graph.py](../src/sentinel/graph.py), [runtime.py](../src/sentinel/runtime.py) |
-| Settings, report schemas, and rendering | [config.py](../src/sentinel/config.py), [state.py](../src/sentinel/state.py), [report.py](../src/sentinel/report.py) |
+| Settings, conventions, report schemas, and rendering | [config.py](../src/sentinel/config.py), [conventions.py](../src/sentinel/conventions.py), [state.py](../src/sentinel/state.py), [report.py](../src/sentinel/report.py) |
 | Collection and immutable Git input | [repository.py](../src/sentinel/repository.py), [snapshot.py](../src/sentinel/snapshot.py) |
 | Candidate rules, critic, and project assessment | [agents/](../src/sentinel/agents/) |
 | Static quality rules and contextual review | [quality/](../src/sentinel/quality/) |

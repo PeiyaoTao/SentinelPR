@@ -32,8 +32,12 @@ The workflows already request permissions; avoid broadening unrelated token perm
 | `SENTINEL_LLM_CRITIC` | `true` | Enable code-finding contextual critic |
 | `SENTINEL_LLM_QUALITY` | `true` | Enable contextual quality advice |
 | `SENTINEL_LLM_MAX_EVIDENCE_ROUNDS` | `1` | Bounded follow-up evidence rounds per review stage |
-| `SENTINEL_LLM_MAX_CONCURRENCY` | `4` | Bounded concurrent workers across independent critic/quality groups |
+| `SENTINEL_LLM_MAX_CONCURRENCY` | `4` | Bounded concurrent workers across independent discovery/critic/quality bundles |
 | `SENTINEL_LLM_ADAPTIVE_BUDGET` | `true` | Adapt critic/quality call caps for large PRs within hard safety ceilings |
+| `SENTINEL_REVIEW_PROFILE` | `auto` | Automatic `quick` / `standard` / `deep` PR depth routing (or fixed override) |
+| `SENTINEL_LLM_DISCOVERY` | `true` | Bounded semantic bug discovery over coupled PR file bundles |
+| `SENTINEL_DISCOVERY_MAX_BUNDLES` | `4` | Max coupled semantic bundles per PR in `standard` profile |
+| `SENTINEL_INCREMENTAL_DELTA` | `true` | Scope `synchronize` discovery to newly touched files + 1-hop callers |
 | `SENTINEL_QUALITY_MAX_GROUPS` | `5` | Maximum additional quality calls; `0` prevents calls |
 | `SENTINEL_QUALITY_CONTEXT_CHARS` | `18000` | Quality observation/excerpt payload budget |
 | `SENTINEL_LLM_TIMEOUT_SECONDS` | `240` | Hard per-request deadline |

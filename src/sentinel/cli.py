@@ -80,6 +80,8 @@ def main():
     parser.add_argument("--requirements", default="requirements-audit.txt", help="Pinned audit requirements path relative to the repository")
     parser.add_argument("--no-llm-critic", action="store_true", help="Disable optional contextual model criticism; keep deterministic evidence checks")
     parser.add_argument("--no-llm-quality", action="store_true", help="Disable contextual quality advice; preserve static quality observations")
+    parser.add_argument("--profile", choices=["auto", "quick", "standard", "deep"], help="Review depth tier (default: auto)")
+    parser.add_argument("--llm-discovery", action="store_true", help="Enable bounded LLM semantic bug discovery (hypotheses gated by critic)")
     args = parser.parse_args()
 
     from sentinel.checks.models import CHECK_NAMES
@@ -91,11 +93,15 @@ def main():
     if (args.baseline or args.save_baseline) and args.repo is None:
         parser.error("Quality baselines require --repo")
 
-    overrides = {}
+    overrides: dict[str, object] = {}
     if args.no_llm_quality:
         overrides["llm_quality_enabled"] = False
     if args.no_llm_critic:
         overrides["llm_critic_enabled"] = False
+    if args.profile:
+        overrides["review_profile"] = args.profile
+    if args.llm_discovery:
+        overrides["llm_discovery_enabled"] = True
     if args.provider:
         overrides["provider"] = args.provider
     if args.model:

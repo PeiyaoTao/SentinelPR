@@ -141,6 +141,7 @@ def consolidator_agent_node(state: PRReviewState) -> Dict[str, Any]:
         risk_assessment=state.get("risk_assessment"),
         risk_indicators=state.get("risk_indicators", []),
         uninspected_files=state.get("uninspected_files", []),
+        review_profile=state.get("review_profile"),
     )
     finalize_report(report)
     return {"consolidated_report": report, "review_outcome": report.review_outcome}

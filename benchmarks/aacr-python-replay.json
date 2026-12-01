@@ -1,0 +1,104 @@
+{
+  "aacr-py-01-off-by-one": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"findings\": [{\"file_path\": \"domain/paginator.py\", \"start_line\": 4, \"end_line\": 4, \"category\": \"LOGIC\", \"severity\": \"HIGH\", \"title\": \"Off-by-one IndexError on items[len(items)]\", \"explanation\": \"Indexing items[len(items)] raises IndexError for any non-empty list.\", \"suggested_fix\": \"Return items[-1] or items[len(items) - 1].\", \"confidence\": \"high\", \"evidence\": [{\"file_path\": \"domain/paginator.py\", \"line\": 4}]}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 220, "completion_tokens": 90, "total_tokens": 310}
+    },
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"decision\": \"ACCEPT\", \"reason\": \"Line 4 indexes items at len(items), guaranteed out of range for non-empty lists.\", \"evidence\": [{\"file_path\": \"domain/paginator.py\", \"line\": 4}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 180, "completion_tokens": 40, "total_tokens": 220}
+    }
+  ],
+  "aacr-py-02-cross-file-none": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"findings\": [{\"file_path\": \"services/auth_check.py\", \"start_line\": 5, \"end_line\": 5, \"category\": \"LOGIC\", \"severity\": \"HIGH\", \"title\": \"Unchecked None dereference on fetch_role()\", \"explanation\": \"fetch_role returns None for empty user_id, causing role.lower() to raise AttributeError.\", \"suggested_fix\": \"Guard against None before calling role.lower().\", \"confidence\": \"high\", \"evidence\": [{\"file_path\": \"clients/profile_client.py\", \"line\": 3}, {\"file_path\": \"services/auth_check.py\", \"line\": 5}]}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 280, "completion_tokens": 95, "total_tokens": 375}
+    },
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"decision\": \"ACCEPT\", \"reason\": \"fetch_role explicitly returns None when user_id is falsy; is_admin calls role.lower() unconditionally.\", \"evidence\": [{\"file_path\": \"clients/profile_client.py\", \"line\": 3}, {\"file_path\": \"services/auth_check.py\", \"line\": 5}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 240, "completion_tokens": 45, "total_tokens": 285}
+    }
+  ],
+  "aacr-py-03-sql-injection": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"findings\": []}"
+        }
+      }],
+      "usage": {"prompt_tokens": 200, "completion_tokens": 10, "total_tokens": 210}
+    },
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"decision\": \"ACCEPT\", \"reason\": \"f-string user input concatenated directly into SQL passed to cursor.execute.\", \"evidence\": [{\"file_path\": \"api/search.py\", \"line\": 3}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 180, "completion_tokens": 35, "total_tokens": 215}
+    }
+  ],
+  "aacr-py-04-mutable-default": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"findings\": []}"
+        }
+      }],
+      "usage": {"prompt_tokens": 190, "completion_tokens": 10, "total_tokens": 200}
+    },
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"decision\": \"ACCEPT\", \"reason\": \"Default list literal [] is mutated in place on line 2.\", \"evidence\": [{\"file_path\": \"services/cart.py\", \"line\": 1}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 170, "completion_tokens": 30, "total_tokens": 200}
+    }
+  ],
+  "aacr-py-05-clean-internal-refactor": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"findings\": []}"
+        }
+      }],
+      "usage": {"prompt_tokens": 160, "completion_tokens": 10, "total_tokens": 170}
+    }
+  ],
+  "aacr-py-06-clean-perimeter-validation": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"findings\": []}"
+        }
+      }],
+      "usage": {"prompt_tokens": 170, "completion_tokens": 10, "total_tokens": 180}
+    }
+  ]
+}

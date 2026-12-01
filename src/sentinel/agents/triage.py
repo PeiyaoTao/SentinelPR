@@ -7,6 +7,8 @@ import fnmatch
 import re
 from typing import Any, Dict, List, Optional, Set
 
+from sentinel.conventions import load_repo_conventions
+from sentinel.llm_budget import resolve_review_profile
 from sentinel.quality.index import RepositoryIndex
 from sentinel.runtime import get_active_config
 from sentinel.state import ASTSymbolScope, DiffHunk, PRReviewState, TrustZone
@@ -277,12 +279,29 @@ def triage_agent_node(state: PRReviewState) -> Dict[str, Any]:
             all_symbols.extend(file_symbols)
 
     changed_files = list(changed_lines_map.keys())
+    changed_py_files = sum(1 for p in changed_files if p.endswith(".py"))
+    total_churn_lines = sum(
+        1
+        for hunk in filtered_hunks
+        for line in hunk.content.splitlines()
+        if (line.startswith("+") or line.startswith("-")) and not line.startswith(("+++", "---"))
+    )
+    has_perimeter = any(s.trust_zone == TrustZone.PERIMETER for s in all_symbols)
+    review_profile = resolve_review_profile(
+        config,
+        total_churn_lines=total_churn_lines,
+        changed_py_files=changed_py_files,
+        has_perimeter=has_perimeter,
+    )
+    repo_conventions = state.get("repo_conventions") or load_repo_conventions(head_files)
 
     return {
         "changed_files": changed_files,
         "hunks": filtered_hunks,
         "symbols": all_symbols,
         "quality_index": index,
+        "review_profile": review_profile,
+        "repo_conventions": repo_conventions,
         "candidate_findings": [],  # initialize empty list for reducers
         "repro_tests": {},
         "verified_findings": [],

@@ -40,4 +40,14 @@ python -m sentinel.harness.behavior_eval --live --output sentinel-artifacts/beha
 
 This uses the configured critic/quality/project models and consumes their usage allowance. It does not change how deterministic candidates are discovered. Hold dataset and budgets constant for comparisons, repeat live runs to examine variability, and inspect incomplete responses rather than hiding them from the denominator. Missing provider usage is reported separately from the sum of known usage; that sum is not necessarily total cost.
 
-The existing [four-case advice evaluation](development.md#comparing-advice-models) measures keep/recommend/inconclusive judgments separately. Human review is still needed to score recommendation usefulness. AACR-Bench ingestion, large real-PR corpora and external-tool comparisons are not implemented in this first baseline.
+The existing [four-case advice evaluation](development.md#comparing-advice-models) measures keep/recommend/inconclusive judgments separately. Human review is still needed to score recommendation usefulness.
+
+## AACR-Bench Python PR evaluation
+
+To evaluate multi-file PR bug detection (including semantic discovery + critic verification) on AACR-Bench-format PR datasets:
+
+```sh
+python -m sentinel.harness.aacr_eval --dataset benchmarks/aacr-python-sample.json --responses benchmarks/aacr-python-replay.json
+```
+
+The harness scores `LOGIC`/`SECURITY` precision, recall, F1, clean-PR alert rate, median latency, and total token usage with configurable `--line-tolerance`, and supports `--live` and `--compare ... --fail-on-regression`. The sample dataset [benchmarks/aacr-python-sample.json](../benchmarks/aacr-python-sample.json) and replay cassette [benchmarks/aacr-python-replay.json](../benchmarks/aacr-python-replay.json) are enforced in [ci.yml](../.github/workflows/ci.yml).

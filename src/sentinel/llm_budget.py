@@ -6,7 +6,7 @@ import hashlib
 import json
 import threading
 import time
-from typing import Any
+from typing import Any, Literal, Optional
 
 from sentinel.config import SentinelConfig, default_config
 
@@ -74,6 +74,32 @@ def adaptive_stage_limits(config: SentinelConfig, changed_py_files: int) -> tupl
     critic_cap = 0 if critic_base == 0 else min(critic_base + extra_files // 5, max(critic_base, 16))
     quality_cap = 0 if quality_base == 0 else min(quality_base + extra_files // 8, max(quality_base, 10))
     return critic_cap, quality_cap
+
+
+def resolve_review_profile(
+    config: SentinelConfig,
+    *,
+    total_churn_lines: int,
+    changed_py_files: int,
+    has_perimeter: bool,
+) -> Literal["quick", "standard", "deep"]:
+    """Resolve effective review depth tier (quick/standard/deep) from config and PR scope."""
+    if config.review_profile != "auto":
+        return config.review_profile
+    if total_churn_lines < 50 and changed_py_files <= 2 and not has_perimeter:
+        return "quick"
+    if total_churn_lines >= 500 or changed_py_files >= 12:
+        return "deep"
+    return "standard"
+
+
+def profile_evidence_rounds(config: SentinelConfig, profile: Optional[str]) -> int:
+    """Bound follow-up evidence-gathering rounds by active review profile."""
+    if profile == "quick":
+        return 0
+    if profile == "deep":
+        return min(2, max(config.llm_max_evidence_rounds, 2)) if config.llm_max_evidence_rounds > 0 else 0
+    return config.llm_max_evidence_rounds
 
 
 def bounded_review(function):
