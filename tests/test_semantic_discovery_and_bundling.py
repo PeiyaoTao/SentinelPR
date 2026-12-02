@@ -364,3 +364,31 @@ def test_semantic_bundles_cover_test_suffix_and_dependency_only_edges():
     index = RepositoryIndex(files)
     bundles = index.build_semantic_bundles(["handler.py", "models.py", "handler_test.py", "lonely.py"], max_bundle_files=4)
     assert bundles == [["handler.py", "models.py", "handler_test.py"], ["lonely.py"]]
+
+
+def test_discovery_bounds_oversized_hunks_and_surfaces_timeout_limitation():
+    huge_line = "+" + "x = 1; " * 200
+    huge_hunk = "\n".join(huge_line for _ in range(40))
+    huge_diff = (
+        "diff --git a/big.py b/big.py\n"
+        "--- /dev/null\n"
+        "+++ b/big.py\n"
+        f"@@ -0,0 +1,40 @@\n{huge_hunk}\n"
+    )
+    head = {"big.py": "\n".join("def f(): return 1" for _ in range(40)) + "\n"}
+
+    transport = ReplayTransport([])
+    cfg = SentinelConfig(
+        provider="ollama",
+        review_profile="standard",
+        llm_discovery_enabled=True,
+        llm_critic_enabled=True,
+        llm_quality_enabled=False,
+        llm_discovery_context_chars=4000,
+    )
+    res = review_pr(diff=huge_diff, head_files=head, config=cfg, transport=transport)
+    assert len(transport.requests) == 1
+    user_msg = json.loads(transport.requests[0]["payload"]["messages"][1]["content"])
+    hunk_text = user_msg["diff_hunks"][0]["content"]
+    assert len(hunk_text) <= 2020 and "[truncated]" in hunk_text
+    assert any("Semantic discovery could not inspect 1/1 bundle(s)" in note for note in res["critic_limitations"])

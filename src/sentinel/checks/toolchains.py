@@ -164,6 +164,12 @@ def _safe_rel_path(raw_path: str) -> Optional[str]:
     return posix.as_posix()
 
 
+_SHELL_NOT_FOUND_RE = re.compile(
+    r"(?m)^(?:/bin/)?(?:sh|ash|bash|dash|env):.*(?:command not found|not found|No such file or directory)"
+)
+_DOCKER_IMG_ERR_RE = re.compile(r"(?m)^(?:docker:|Unable to find image|Error response from daemon:.*No such image)")
+
+
 def _common_container_guard(name: CheckName, res) -> Optional[CheckResult]:
     if res.unavailable:
         return CheckResult(
@@ -187,17 +193,20 @@ def _common_container_guard(name: CheckName, res) -> Optional[CheckResult]:
         )
     if res.returncode in (78, 125, 126, 127) or (
         res.returncode != 0
-        and any(
-            tok in text
-            for tok in (
-                "command not found",
-                "not found",
-                "Cannot find module",
-                "no Go files",
-                "no matching package named",
-                "cannot access",
-                "in offline mode",
-                "No such image",
+        and (
+            _SHELL_NOT_FOUND_RE.search(text) is not None
+            or _DOCKER_IMG_ERR_RE.search(text) is not None
+            or any(
+                tok in text
+                for tok in (
+                    "no Go files in",
+                    "no matching package named",
+                    "in offline mode",
+                    "No such image",
+                    "Cannot find module 'eslint'",
+                    "Cannot find module 'typescript'",
+                    "Cannot find module '/opt/",
+                )
             )
         )
     ):
@@ -1005,6 +1014,93 @@ class CSharpToolchain:
         return audit_lockfile(root, ecosystem="nuget", querier=self._querier, timeout=timeout)
 
 
+def _classify_cpp_container_result(name: CheckName, root: Path, res) -> CheckResult:
+    """Classify offline C/C++ container output into structured CheckResult without mutating inputs."""
+    raw_text = res.stdout.decode("utf-8", errors="replace")
+    if res.returncode not in (0, 78, 124, 125, 126, 127) and not res.unavailable and not res.timed_out:
+        if name in {"build", "tests", "types"} and _is_cpp_missing_third_party_dep(raw_text):
+            return CheckResult(
+                name=name,
+                status="incomplete",
+                summary="Missing third-party C/C++ headers or libraries in the offline container. Build a derived image from Dockerfile.checks.cpp with project dependencies and pass --check-image.",
+            )
+        if (
+            name == "types"
+            and (
+                (root / "CMakeLists.txt").is_file()
+                or (root / "Makefile").is_file()
+                or _detect_unsupported_cpp_build(root) is not None
+            )
+            and _is_cpp_missing_include(raw_text)
+        ):
+            return CheckResult(
+                name=name,
+                status="incomplete",
+                summary="C/C++ syntax check could not resolve custom include paths without compile_commands.json; rely on CMake/Make build or supply a prepared --check-image.",
+            )
+    guarded = _common_container_guard(name, res)
+    if guarded is not None:
+        return guarded
+    if name == "build" and "SENTINEL_NO_BUILD" in raw_text:
+        unsupported = _detect_unsupported_cpp_build(root)
+        if unsupported is not None:
+            return CheckResult(
+                name=name,
+                status="incomplete",
+                summary=f"Detected unsupported C/C++ build system ({unsupported[0]}: {unsupported[1]}). Built-in offline C/C++ checks support CMakeLists.txt and Makefile; supply a custom --check-image or run build in project CI.",
+            )
+        return CheckResult(name=name, status="incomplete", summary="No CMakeLists.txt or Makefile found for offline C/C++ build.")
+    if name == "tests" and ("SENTINEL_NO_TESTS" in raw_text or "No tests were found" in raw_text):
+        unsupported = _detect_unsupported_cpp_build(root)
+        if unsupported is not None and "SENTINEL_NO_TESTS" in raw_text:
+            return CheckResult(
+                name=name,
+                status="incomplete",
+                summary=f"Detected unsupported C/C++ build system ({unsupported[0]}: {unsupported[1]}). Built-in offline C/C++ tests support CTest and Makefile; supply a custom --check-image or run tests in project CI.",
+            )
+        return CheckResult(name=name, status="incomplete", summary="No C/C++ CTest or Makefile test target found in repository.")
+    if res.returncode == 0:
+        return CheckResult(name=name, status="passed", summary="C/C++ tool completed successfully in an offline container.")
+
+    if name == "lint":
+        issues = [
+            CheckIssue(rule=rule, message="C/C++ static analysis diagnostic; run cppcheck locally for details.", path=path, line=int(line))
+            for raw_path, line, rule in _CPP_CHECK_RE.findall(raw_text)
+            if (path := _safe_rel_path(raw_path)) is not None
+        ]
+        return CheckResult(
+            name=name,
+            status="failed",
+            summary="C/C++ static analysis reported diagnostics. Run cppcheck locally for details; raw output is withheld.",
+            issues=issues,
+        )
+    if name == "types":
+        issues = [
+            CheckIssue(rule="clang-error", message="C/C++ compiler diagnostic; run clang locally for details.", path=path, line=int(line))
+            for raw_path, line in _CLANG_DIAG_RE.findall(raw_text)
+            if (path := _safe_rel_path(raw_path)) is not None
+        ]
+        return CheckResult(
+            name=name,
+            status="failed",
+            summary="C/C++ syntax/type check reported diagnostics. Run clang locally for details; raw output is withheld.",
+            issues=issues,
+        )
+    if name == "tests":
+        return CheckResult(
+            name=name,
+            status="failed",
+            summary="The C/C++ test suite reported failures. Raw test output is withheld to protect credentials.",
+        )
+    if name == "build":
+        return CheckResult(
+            name=name,
+            status="failed",
+            summary="The C/C++ project failed to build in the prepared offline container.",
+        )
+    return CheckResult(name=name, status="error", summary=f"C/C++ check exited with code {res.returncode}.")
+
+
 class CppToolchain:
     """Offline container toolchain for C/C++ projects (cppcheck, clang syntax check, cmake/ctest/make)."""
 
@@ -1079,90 +1175,7 @@ class CppToolchain:
             max_output_bytes=1_000_000,
             tmp_exec=True,
         )
-        raw_text = res.stdout.decode("utf-8", errors="replace")
-        if res.returncode not in (0, 78, 124, 125, 126, 127) and not res.unavailable and not res.timed_out:
-            if name in {"build", "tests", "types"} and _is_cpp_missing_third_party_dep(raw_text):
-                return CheckResult(
-                    name=name,
-                    status="incomplete",
-                    summary="Missing third-party C/C++ headers or libraries in the offline container. Build a derived image from Dockerfile.checks.cpp with project dependencies and pass --check-image.",
-                )
-            if (
-                name == "types"
-                and (
-                    (root / "CMakeLists.txt").is_file()
-                    or (root / "Makefile").is_file()
-                    or _detect_unsupported_cpp_build(root) is not None
-                )
-                and _is_cpp_missing_include(raw_text)
-            ):
-                return CheckResult(
-                    name=name,
-                    status="incomplete",
-                    summary="C/C++ syntax check could not resolve custom include paths without compile_commands.json; rely on CMake/Make build or supply a prepared --check-image.",
-                )
-        guarded = _common_container_guard(name, res)
-        if guarded is not None:
-            return guarded
-        text = raw_text
-        if name == "build" and "SENTINEL_NO_BUILD" in text:
-            unsupported = _detect_unsupported_cpp_build(root)
-            if unsupported is not None:
-                return CheckResult(
-                    name=name,
-                    status="incomplete",
-                    summary=f"Detected unsupported C/C++ build system ({unsupported[0]}: {unsupported[1]}). Built-in offline C/C++ checks support CMakeLists.txt and Makefile; supply a custom --check-image or run build in project CI.",
-                )
-            return CheckResult(name=name, status="incomplete", summary="No CMakeLists.txt or Makefile found for offline C/C++ build.")
-        if name == "tests" and ("SENTINEL_NO_TESTS" in text or "No tests were found" in text):
-            unsupported = _detect_unsupported_cpp_build(root)
-            if unsupported is not None and "SENTINEL_NO_TESTS" in text:
-                return CheckResult(
-                    name=name,
-                    status="incomplete",
-                    summary=f"Detected unsupported C/C++ build system ({unsupported[0]}: {unsupported[1]}). Built-in offline C/C++ tests support CTest and Makefile; supply a custom --check-image or run tests in project CI.",
-                )
-            return CheckResult(name=name, status="incomplete", summary="No C/C++ CTest or Makefile test target found in repository.")
-        if res.returncode == 0:
-            return CheckResult(name=name, status="passed", summary="C/C++ tool completed successfully in an offline container.")
-
-        if name == "lint":
-            issues = [
-                CheckIssue(rule=rule, message="C/C++ static analysis diagnostic; run cppcheck locally for details.", path=path, line=int(line))
-                for raw_path, line, rule in _CPP_CHECK_RE.findall(text)
-                if (path := _safe_rel_path(raw_path)) is not None
-            ]
-            return CheckResult(
-                name=name,
-                status="failed",
-                summary="C/C++ static analysis reported diagnostics. Run cppcheck locally for details; raw output is withheld.",
-                issues=issues,
-            )
-        if name == "types":
-            issues = [
-                CheckIssue(rule="clang-error", message="C/C++ compiler diagnostic; run clang locally for details.", path=path, line=int(line))
-                for raw_path, line in _CLANG_DIAG_RE.findall(text)
-                if (path := _safe_rel_path(raw_path)) is not None
-            ]
-            return CheckResult(
-                name=name,
-                status="failed",
-                summary="C/C++ syntax/type check reported diagnostics. Run clang locally for details; raw output is withheld.",
-                issues=issues,
-            )
-        if name == "tests":
-            return CheckResult(
-                name=name,
-                status="failed",
-                summary="The C/C++ test suite reported failures. Raw test output is withheld to protect credentials.",
-            )
-        if name == "build":
-            return CheckResult(
-                name=name,
-                status="failed",
-                summary="The C/C++ project failed to build in the prepared offline container.",
-            )
-        return CheckResult(name=name, status="error", summary=f"C/C++ check exited with code {res.returncode}.")
+        return _classify_cpp_container_result(name, root, res)
 
     def audit_dependencies(self, root: Path, requirements: str, timeout: int) -> CheckResult:
         return audit_lockfile(root, ecosystem="cpp", querier=self._querier, timeout=timeout)

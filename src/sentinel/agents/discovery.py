@@ -125,7 +125,7 @@ def _discover_bundle(
     config: SentinelConfig,
     conventions: Optional[RepoConventions],
     profile: str,
-) -> list[Finding]:
+) -> tuple[list[Finding], bool]:
     bundle_set = set(bundle_files)
     symbols: list[ASTSymbolScope] = [s for s in state.get("symbols", []) if s.file_path in bundle_set]
     hunks = [h for h in state.get("hunks", []) if h.file_path in bundle_set]
@@ -138,14 +138,32 @@ def _discover_bundle(
             for hunk in hunks
         ]
     if not anchors:
-        return []
+        return ([], False)
+
+    max_hunk_chars = 2000
+    max_total_diff_chars = max(2000, config.llm_discovery_context_chars // 2)
+    bounded_hunks: list[dict[str, Any]] = []
+    used_diff_chars = 0
+    for hunk in hunks[:20]:
+        content = hunk.content
+        if len(content) > max_hunk_chars:
+            content = content[:max_hunk_chars] + "\n... [truncated]"
+        remaining = max_total_diff_chars - used_diff_chars
+        if remaining <= 0:
+            break
+        if len(content) > remaining:
+            content = content[:remaining] + "\n... [truncated]"
+        bounded_hunks.append({
+            "file_path": hunk.file_path,
+            "new_start": hunk.new_start,
+            "new_lines": hunk.new_lines,
+            "content": content,
+        })
+        used_diff_chars += len(content)
 
     payload: dict[str, Any] = {
         "bundle_files": bundle_files,
-        "diff_hunks": [
-            {"file_path": h.file_path, "new_start": h.new_start, "new_lines": h.new_lines, "content": h.content}
-            for h in hunks[:20]
-        ],
+        "diff_hunks": bounded_hunks,
         "excerpts": [],
     }
     excerpts, _ = index.pack_excerpts(
@@ -157,7 +175,7 @@ def _discover_bundle(
         extra_files=head_files,
     )
     if not excerpts:
-        return []
+        return ([], False)
     payload["excerpts"] = excerpts
     excerpt_hashes = {e["file_path"]: index.hashes[e["file_path"]] for e in excerpts if e["file_path"] in index.hashes}
     bundle_zones = {s.trust_zone for s in symbols} or {TrustZone.INTERNAL_CORE}
@@ -179,10 +197,10 @@ def _discover_bundle(
             validator=lambda candidate_batch: _validate_discovery_batch(candidate_batch, excerpts),
             cache_scope=excerpt_hashes,
         )
-    except (ValueError, RuntimeError, KeyError, TypeError, IndexError):
-        return []
+    except (ValueError, RuntimeError):
+        return ([], True)
 
-    return _map_discovered_findings(batch, bundle_set, symbols, bundle_zones, excerpts)
+    return (_map_discovered_findings(batch, bundle_set, symbols, bundle_zones, excerpts), False)
 
 
 def semantic_discovery_node(state: PRReviewState) -> Dict[str, Any]:
@@ -236,12 +254,21 @@ def semantic_discovery_node(state: PRReviewState) -> Dict[str, Any]:
                 )
                 for bundle in selected_bundles
             ]
-            bundle_findings = [future.result() for future in futures]
+            bundle_results = [future.result() for future in futures]
     else:
-        bundle_findings = [
+        bundle_results = [
             _discover_bundle(bundle, state, index, config, conventions, profile)
             for bundle in selected_bundles
         ]
 
-    discovered: list[Finding] = [f for items in bundle_findings for f in items]
-    return {"candidate_findings": discovered}
+    discovered: list[Finding] = [f for items, _ in bundle_results for f in items]
+    failed_bundles = sum(1 for _, failed in bundle_results if failed)
+    limitations = list(state.get("critic_limitations", []))
+    if failed_bundles > 0:
+        limitations.append(
+            f"Semantic discovery could not inspect {failed_bundles}/{len(selected_bundles)} bundle(s) due to model timeout, budget exhaustion, or invalid response."
+        )
+    out: Dict[str, Any] = {"candidate_findings": discovered}
+    if limitations:
+        out["critic_limitations"] = list(dict.fromkeys(limitations))
+    return out

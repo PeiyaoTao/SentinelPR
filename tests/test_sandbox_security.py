@@ -1,4 +1,4 @@
-﻿from unittest.mock import patch
+from unittest.mock import patch
 
 from sentinel.container import ContainerResult, FakeContainerRunner
 from sentinel.harness.sandbox import (

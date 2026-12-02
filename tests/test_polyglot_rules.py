@@ -191,10 +191,11 @@ def test_universal_empty_catch_csharp_php_and_universal_secrets():
 
     gh_tok = "ghp_" + "A" * 38
     slack_tok = "xoxb-" + "1234567890-abcdefghi-jklmnopqrst"
+    pk_hdr = "-----BEGIN " + "PRIVATE KEY-----"
     ts_secret = (
         f"export const GH = '{gh_tok}';\n"
         f"export const SL = '{slack_tok}';\n"
-        "export const KEY = '-----BEGIN PRIVATE KEY-----';\n"
+        f"export const KEY = '{pk_hdr}';\n"
     )
     sec_rules = {f.rule_id for f in _all_findings("src/secrets.ts", ts_secret)}
     assert {"security.github-token", "security.slack-token", "security.private-key"} <= sec_rules

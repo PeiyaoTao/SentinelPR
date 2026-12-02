@@ -514,7 +514,7 @@ def critic_agent_node(state: PRReviewState) -> Dict[str, Any]:
     """Shared PR/repository critic: structural gate, bounded batched/concurrent model review, evidence ceiling."""
     config = get_active_config()
     retained: List[Finding] = []
-    limitations: list[str] = []
+    limitations: list[str] = list(state.get("critic_limitations", []))
     audit_log: list[CriticAudit] = []
     seen = set()
     calls = 0

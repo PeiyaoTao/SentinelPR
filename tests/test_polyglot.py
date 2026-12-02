@@ -246,8 +246,9 @@ def test_polyglot_pr_review_offline_and_replay():
         "  return idx > 0;\n"
         "}\n"
     )
+    go_placeholder = "abcdef" + "ghijklmnop1234"
     go_before = "package auth\nfunc Key() string {\n\treturn \"\"\n}\n"
-    go_after = 'package auth\nfunc Key() string {\n\tapi_key := "abcdefghijklmnop1234"\n\treturn api_key\n}\n'
+    go_after = f'package auth\nfunc Key() string {{\n\tapi_key := "{go_placeholder}"\n\treturn api_key\n}}\n'
 
     diff = _unified_diff("src/check.ts", ts_before, ts_after) + _unified_diff("pkg/auth.go", go_before, go_after)
     head_files = {"src/check.ts": ts_after, "pkg/auth.go": go_after}
@@ -315,8 +316,9 @@ def test_polyglot_pr_review_offline_and_replay():
 
 def test_polyglot_repository_review(tmp_path):
     (tmp_path / "src").mkdir()
+    placeholder = "abcdef" + "ghijklmnop1234"
     (tmp_path / "src" / "main.ts").write_text(
-        'export function token() {\n  const api_key = "abcdefghijklmnop1234";\n  return api_key;\n}\n',
+        f'export function token() {{\n  const api_key = "{placeholder}";\n  return api_key;\n}}\n',
         encoding="utf-8",
     )
     (tmp_path / "src" / "main.test.ts").write_text(

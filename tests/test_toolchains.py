@@ -388,3 +388,38 @@ def test_explicit_incomplete_reasons_for_missing_offline_deps_and_unsupported_bu
     (php_dir / "composer.json").write_text('{"name":"demo/x"}', encoding="utf-8")
     php_inc = run_checks(php_dir, ["tests"], runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=255, stdout=b"Fatal error: Failed opening required '/tmp/project/vendor/autoload.php'\n")))
     assert php_inc.results[0].status == "incomplete" and "Dockerfile.checks.php" in php_inc.results[0].summary
+
+
+def test_tightened_container_guard_and_pure_cpp_classifier(tmp_path):
+    from sentinel.checks.toolchains import _classify_cpp_container_result
+
+    node_dir = tmp_path / "node_fail"
+    node_dir.mkdir()
+    (node_dir / "package.json").write_text('{"name":"n"}', encoding="utf-8")
+    fail_runner = FakeContainerRunner(
+        lambda **kw: (
+            ContainerResult(returncode=2, stdout=b"src/app.ts(3,1): error TS2307: Cannot find module './missing'\n")
+            if "tsc" in " ".join(kw["command"])
+            else ContainerResult(returncode=1, stdout=b"AssertionError: expected user not found\n")
+        )
+    )
+    rep = run_checks(node_dir, ["types", "tests"], runner=fail_runner)
+    by_name = {r.name: r for r in rep.results}
+    assert by_name["types"].status == "failed" and by_name["types"].issues[0].rule == "TS2307"
+    assert by_name["tests"].status == "failed"
+
+    cpp_dir = tmp_path / "cpp_cls"
+    cpp_dir.mkdir()
+    (cpp_dir / "CMakeLists.txt").write_text("project(x)\n", encoding="utf-8")
+    inc_dep = _classify_cpp_container_result(
+        "build",
+        cpp_dir,
+        ContainerResult(returncode=1, stdout=b"/usr/bin/ld: cannot find -lssl\n"),
+    )
+    assert inc_dep.status == "incomplete" and "Dockerfile.checks.cpp" in inc_dep.summary
+    fail_build = _classify_cpp_container_result(
+        "build",
+        cpp_dir,
+        ContainerResult(returncode=2, stdout=b"src/main.cpp:5:1: error: expected ';'\n"),
+    )
+    assert fail_build.status == "failed"
