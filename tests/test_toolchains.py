@@ -312,3 +312,79 @@ def test_tier_b_toolchains_ruby_php_csharp_cpp_diagnostics_and_degradation(tmp_p
     assert "secret undeclared" not in cpp_rep.model_dump_json()
     assert cpp_by["tests"].status == "incomplete"
     assert cpp_by["dependencies"].status == "incomplete"
+
+
+def test_explicit_incomplete_reasons_for_missing_offline_deps_and_unsupported_builds(tmp_path):
+    # 1. C++ missing third-party library & custom include without compile_commands.json
+    cmake_dir = tmp_path / "cpp_deps"
+    cmake_dir.mkdir()
+    (cmake_dir / "CMakeLists.txt").write_text("project(demo)\n", encoding="utf-8")
+    dep_runner = FakeContainerRunner(
+        lambda **kw: (
+            ContainerResult(returncode=1, stdout=b"CMake Error: Could NOT find OpenSSL (missing: OPENSSL_CRYPTO_LIBRARY)\n")
+            if "cmake" in " ".join(kw["command"])
+            else ContainerResult(returncode=1, stdout=b"src/a.cpp:2:10: fatal error: 'my_custom_header.h' file not found\n")
+        )
+    )
+    rep = run_checks(cmake_dir, ["build", "types"], runner=dep_runner)
+    by_name = {r.name: r for r in rep.results}
+    assert by_name["build"].status == "incomplete"
+    assert "Dockerfile.checks.cpp" in by_name["build"].summary
+    assert by_name["types"].status == "incomplete"
+    assert "compile_commands.json" in by_name["types"].summary
+
+    # 2. Unsupported C/C++ build systems (Meson & Bazel)
+    meson_dir = tmp_path / "meson_app"
+    meson_dir.mkdir()
+    (meson_dir / "meson.build").write_text("project('demo', 'cpp')\n", encoding="utf-8")
+    assert detect_toolchain(meson_dir).name == "cpp"
+    meson_rep = run_checks(meson_dir, ["build", "tests"], runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=0, stdout=b"SENTINEL_NO_BUILD\nSENTINEL_NO_TESTS\n")))
+    assert meson_rep.results[0].status == "incomplete" and "Meson: meson.build" in meson_rep.results[0].summary
+    assert meson_rep.results[1].status == "incomplete" and "Meson: meson.build" in meson_rep.results[1].summary
+
+    bazel_dir = tmp_path / "bazel_app"
+    bazel_dir.mkdir()
+    (bazel_dir / "BUILD.bazel").write_text("cc_binary(name='app', srcs=['main.cc'])\n", encoding="utf-8")
+    bazel_rep = run_checks(bazel_dir, ["build"], runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=0, stdout=b"SENTINEL_NO_BUILD\n")))
+    assert bazel_rep.results[0].status == "incomplete" and "Bazel: BUILD.bazel" in bazel_rep.results[0].summary
+
+    # 3. Completely unsupported ecosystem (Swift Package.swift)
+    swift_dir = tmp_path / "swift_app"
+    swift_dir.mkdir()
+    (swift_dir / "Package.swift").write_text("// swift-tools-version:5.9\n", encoding="utf-8")
+    swift_rep = run_checks(swift_dir, ["lint", "dependencies", "secrets"])
+    swift_by = {r.name: r for r in swift_rep.results}
+    assert swift_by["lint"].status == "incomplete" and "Swift: Package.swift" in swift_by["lint"].summary
+    assert swift_by["dependencies"].status == "incomplete" and "Swift: Package.swift" in swift_by["dependencies"].summary
+    assert swift_by["secrets"].status == "passed"
+
+    # 4. Offline missing packages across Go / Rust / Java / SBT / Ruby / PHP
+    go_dir = tmp_path / "go_missing"
+    go_dir.mkdir()
+    (go_dir / "go.mod").write_text("module example.com/m\n", encoding="utf-8")
+    go_inc = run_checks(go_dir, ["build"], runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=1, stdout=b"go: example.com/x@v1.0.0: module lookup disabled by GOPROXY=off\n")))
+    assert go_inc.results[0].status == "incomplete" and "Dockerfile.checks.go" in go_inc.results[0].summary
+
+    rs_dir = tmp_path / "rs_missing"
+    rs_dir.mkdir()
+    (rs_dir / "Cargo.toml").write_text('[package]\nname="m"\nversion="0.1.0"\n', encoding="utf-8")
+    rs_inc = run_checks(rs_dir, ["build"], runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=101, stdout=b"error: attempting to make an HTTP request, but --offline was specified\n")))
+    assert rs_inc.results[0].status == "incomplete" and "Dockerfile.checks.rust" in rs_inc.results[0].summary
+
+    sbt_dir = tmp_path / "sbt_proj"
+    sbt_dir.mkdir()
+    (sbt_dir / "build.sbt").write_text('name := "app"\n', encoding="utf-8")
+    sbt_inc = run_checks(sbt_dir, ["build"])
+    assert sbt_inc.results[0].status == "incomplete" and "SBT (build.sbt)" in sbt_inc.results[0].summary
+
+    rb_dir = tmp_path / "rb_missing"
+    rb_dir.mkdir()
+    (rb_dir / "Gemfile").write_text("source 'https://rubygems.org'\n", encoding="utf-8")
+    rb_inc = run_checks(rb_dir, ["tests"], runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=1, stdout=b"cannot load such file -- rspec (LoadError)\n")))
+    assert rb_inc.results[0].status == "incomplete" and "Dockerfile.checks.ruby" in rb_inc.results[0].summary
+
+    php_dir = tmp_path / "php_missing"
+    php_dir.mkdir()
+    (php_dir / "composer.json").write_text('{"name":"demo/x"}', encoding="utf-8")
+    php_inc = run_checks(php_dir, ["tests"], runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=255, stdout=b"Fatal error: Failed opening required '/tmp/project/vendor/autoload.php'\n")))
+    assert php_inc.results[0].status == "incomplete" and "Dockerfile.checks.php" in php_inc.results[0].summary

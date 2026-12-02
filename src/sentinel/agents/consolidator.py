@@ -134,7 +134,8 @@ def consolidator_agent_node(state: PRReviewState) -> Dict[str, Any]:
         rejected_findings_count=total_candidates - accepted_count,
         risk_assessment=state.get("risk_assessment"),
         risk_indicators=state.get("risk_indicators", []),
-        uninspected_files=state.get("uninspected_files", []),
+        uninspected_files=list(dict.fromkeys(state.get("uninspected_files", []))),
+        uninspected_reasons=dict(state.get("uninspected_reasons", {})),
         review_profile=state.get("review_profile"),
     )
     finalize_report(report)

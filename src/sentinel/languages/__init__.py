@@ -8,7 +8,11 @@ from sentinel.languages.base import (
     ParsedUnit,
     SyntaxAdapter,
 )
-from sentinel.languages.profiles import LANGUAGE_PROFILES, classify_trust_zone_for_profile
+from sentinel.languages.profiles import (
+    LANGUAGE_PROFILES,
+    UNSUPPORTED_SOURCE_SUFFIXES,
+    classify_trust_zone_for_profile,
+)
 from sentinel.languages.registry import (
     evaluate_declarative_rules_for_symbols,
     get_adapter_by_name,
@@ -29,6 +33,7 @@ __all__ = [
     "LanguageProfile",
     "ParsedUnit",
     "SyntaxAdapter",
+    "UNSUPPORTED_SOURCE_SUFFIXES",
     "classify_trust_zone_for_profile",
     "evaluate_declarative_rules_for_symbols",
     "get_adapter_by_name",

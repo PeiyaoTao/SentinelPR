@@ -7,7 +7,7 @@ import tokenize
 
 from sentinel.agents.triage import is_ignored_file
 from sentinel.config import SentinelConfig
-from sentinel.languages import ParsedUnit, get_adapter_for_path
+from sentinel.languages import ParsedUnit, UNSUPPORTED_SOURCE_SUFFIXES, get_adapter_for_path
 from sentinel.quality.index import RepositoryIndex
 from sentinel.snapshot import EXCLUDED_DIRECTORIES, is_link, is_test_file, list_working_tree_files
 from sentinel.state import ASTSymbolScope, PRReviewState, RepositoryInventory
@@ -23,9 +23,7 @@ __all__ = [
     "repository_triage_node",
 ]
 
-OTHER_SOURCE_SUFFIXES = {
-    ".swift", ".kt", ".kts", ".sh", ".sql", ".vue", ".zig", ".scala", ".dart",
-}
+OTHER_SOURCE_SUFFIXES = set(UNSUPPORTED_SOURCE_SUFFIXES)
 CONTEXT_NAMES = {
     "pyproject.toml", "setup.cfg", "setup.py", "package.json", "Dockerfile",
     "Makefile", "tox.ini", "pytest.ini", ".gitlab-ci.yml", "Jenkinsfile",
@@ -70,7 +68,7 @@ def collect_repository(path: str | Path, config: SentinelConfig) -> tuple[Reposi
         context = is_context_file(name)
         if not source and not context:
             if relative.suffix.lower() in OTHER_SOURCE_SUFFIXES:
-                inventory.uninspected_files[name] = "language has no repository analyzer"
+                inventory.uninspected_files[name] = f"unsupported language ({relative.suffix.lower()}); no static analyzer registered"
             else:
                 inventory.excluded_files[name] = "outside supported source and project context scope"
             continue

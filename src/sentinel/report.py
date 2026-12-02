@@ -292,8 +292,9 @@ def _render_pr_markdown(report: ConsolidatedReport) -> str:
     if report.uninspected_files:
         lines.append("> [!WARNING]")
         lines.append(f"> **Incomplete Analysis**: {len(report.uninspected_files)} changed file(s) could not be inspected:")
-        for uf in report.uninspected_files:
-            lines.append(f"> - `{uf}`")
+        for uf in dict.fromkeys(report.uninspected_files):
+            reason = report.uninspected_reasons.get(uf)
+            lines.append(f"> - `{uf}`: {reason}" if reason else f"> - `{uf}`")
         lines.append("")
     if report.critic_limitations:
         lines.extend(["### Critic limitations", "", *(f"- {note}" for note in report.critic_limitations), ""])
@@ -540,6 +541,7 @@ def repository_consolidator_node(state: PRReviewState) -> dict[str, Any]:
         accepted_findings_count=len(findings),
         rejected_findings_count=len(candidates) - len(findings),
         uninspected_files=list(inventory.uninspected_files),
+        uninspected_reasons=dict(inventory.uninspected_files),
         repository_inventory=inventory,
         project_assessment=assessment,
     )

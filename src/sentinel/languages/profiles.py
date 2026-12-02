@@ -17,6 +17,13 @@ _PERIMETER_PATH_TOKENS = (
 )
 _INTER_MODULE_PATH_TOKENS = ("clients/", "adapters/", "integrations/", "external/")
 
+UNSUPPORTED_SOURCE_SUFFIXES: frozenset[str] = frozenset({
+    ".swift", ".kt", ".kts", ".sh", ".bash", ".zsh", ".sql", ".vue", ".svelte",
+    ".zig", ".scala", ".dart", ".ex", ".exs", ".erl", ".hs", ".ml", ".mli",
+    ".lua", ".pl", ".r", ".jl", ".m", ".mm", ".groovy", ".sol", ".clj", ".cljs",
+    ".fs", ".fsx", ".vb",
+})
+
 LANGUAGE_PROFILES: dict[str, LanguageProfile] = {
     "python": LanguageProfile(
         name="python",

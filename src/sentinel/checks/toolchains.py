@@ -44,6 +44,83 @@ _PHP_DIAG_RE = re.compile(r"\bin\s+(.+?\.php)\s+on line\s+(\d+)", re.MULTILINE)
 _CSHARP_DIAG_RE = re.compile(r"^(.+?\.cs)\((\d+),\d+\):\s+(?:error|warning)\s+(CS\d+):", re.MULTILINE)
 _CPP_CHECK_RE = re.compile(r"^(.+?):(\d+):([A-Za-z0-9_.-]+)$", re.MULTILINE)
 _CLANG_DIAG_RE = re.compile(r"^(.+?\.(?:c|h|cpp|cc|cxx|hpp|hh|hxx)):(\d+)(?::\d+)?:\s+(?:fatal )?error:", re.MULTILINE)
+_CPP_MISSING_LIB_RE = re.compile(r"cannot find -l[A-Za-z0-9_+-]+")
+_CPP_MISSING_SUBDIR_HEADER_RE = re.compile(
+    r"fatal error:\s*['\"<]?[A-Za-z0-9_.-]+/[^'\"<>\s:]+\.(?:h|hpp|hh|hxx)['\">]?(?::\s*No such file or directory|\s+file not found)"
+)
+_CPP_MISSING_INCLUDE_RE = re.compile(
+    r"fatal error:\s*['\"<]?[^'\"<>\s:]+['\">]?(?::\s*No such file or directory|\s+file not found)"
+)
+_UNSUPPORTED_CPP_BUILD_MARKERS: tuple[tuple[str, str], ...] = (
+    ("meson.build", "Meson"),
+    ("BUILD.bazel", "Bazel"),
+    ("MODULE.bazel", "Bazel"),
+    ("WORKSPACE.bazel", "Bazel"),
+    ("WORKSPACE", "Bazel"),
+    ("configure.ac", "Autotools"),
+    ("configure.in", "Autotools"),
+    ("xmake.lua", "XMake"),
+    ("SConstruct", "SCons"),
+    ("build.ninja", "Ninja"),
+)
+_UNSUPPORTED_ECOSYSTEM_MARKERS: tuple[tuple[str, str], ...] = (
+    ("Package.swift", "Swift"),
+    ("mix.exs", "Elixir"),
+    ("pubspec.yaml", "Dart/Flutter"),
+    ("build.zig", "Zig"),
+    ("stack.yaml", "Haskell"),
+    ("Project.toml", "Julia"),
+)
+
+
+def _detect_unsupported_cpp_build(root: Path) -> Optional[tuple[str, str]]:
+    for filename, system_name in _UNSUPPORTED_CPP_BUILD_MARKERS:
+        if (root / filename).is_file():
+            return (system_name, filename)
+    return None
+
+
+def _is_cpp_missing_third_party_dep(text: str) -> bool:
+    if any(
+        tok in text
+        for tok in (
+            "Could NOT find ",
+            "Could not find a package configuration file provided by",
+            'By not providing "Find',
+            "was not found in the pkg-config search path",
+            "No package '",
+        )
+    ):
+        return True
+    return bool(_CPP_MISSING_LIB_RE.search(text) or _CPP_MISSING_SUBDIR_HEADER_RE.search(text))
+
+
+def _is_cpp_missing_include(text: str) -> bool:
+    return _CPP_MISSING_INCLUDE_RE.search(text) is not None
+
+
+def detect_unsupported_ecosystem(root: Path) -> Optional[tuple[str, str]]:
+    """Identify known unsupported project ecosystems when no registered toolchain matches."""
+    if any(adapter.detect(root) for adapter in _TOOLCHAINS.values()):
+        return None
+    for filename, eco_name in _UNSUPPORTED_ECOSYSTEM_MARKERS:
+        if (root / filename).is_file():
+            return (eco_name, filename)
+    return None
+
+
+def _offline_dep_incomplete(
+    name: CheckName,
+    res,
+    tokens: tuple[str, ...],
+    summary: str,
+) -> Optional[CheckResult]:
+    if res.returncode in (0, 78, 124, 125, 126, 127) or res.unavailable or res.timed_out:
+        return None
+    raw_text = res.stdout.decode("utf-8", errors="replace")
+    if any(tok in raw_text for tok in tokens):
+        return CheckResult(name=name, status="incomplete", summary=summary)
+    return None
 
 
 class CheckToolchainAdapter(Protocol):
@@ -336,6 +413,14 @@ class GoToolchain:
             max_output_bytes=1_000_000,
             tmp_exec=True,
         )
+        dep_inc = _offline_dep_incomplete(
+            name,
+            res,
+            ("module lookup disabled by GOPROXY=off", "missing go.sum entry", "cannot find module providing package"),
+            "Go module dependencies are not vendored or pre-cached in the offline container. Vendor modules or build a derived image from Dockerfile.checks.go and pass --check-image.",
+        )
+        if dep_inc is not None:
+            return dep_inc
         guarded = _common_container_guard(name, res)
         if guarded is not None:
             return guarded
@@ -444,6 +529,18 @@ class RustToolchain:
             max_output_bytes=1_000_000,
             tmp_exec=True,
         )
+        dep_inc = _offline_dep_incomplete(
+            name,
+            res,
+            (
+                "failed to select a version for",
+                "attempting to make an HTTP request, but --offline was specified",
+                "cannot be resolved because offline",
+            ),
+            "Rust crate dependencies are not vendored or pre-cached in the offline container. Pre-vendor crates in a derived image from Dockerfile.checks.rust and pass --check-image.",
+        )
+        if dep_inc is not None:
+            return dep_inc
         guarded = _common_container_guard(name, res)
         if guarded is not None:
             return guarded
@@ -492,7 +589,7 @@ class JavaToolchain:
     }
 
     def detect(self, root: Path) -> bool:
-        return any((root / marker).is_file() for marker in ("pom.xml", "build.gradle", "build.gradle.kts"))
+        return any((root / marker).is_file() for marker in ("pom.xml", "build.gradle", "build.gradle.kts", "build.sbt"))
 
     def default_image(self) -> str:
         return "sentinel-checks-java:local"
@@ -507,6 +604,12 @@ class JavaToolchain:
         runner: Optional[ContainerRunner],
     ) -> CheckResult:
         if not (root / "pom.xml").is_file():
+            if (root / "build.sbt").is_file():
+                return CheckResult(
+                    name=name,
+                    status="incomplete",
+                    summary="SBT (build.sbt) offline container validation is not yet configured; pom.xml is required for Maven offline checks.",
+                )
             return CheckResult(
                 name=name,
                 status="incomplete",
@@ -523,6 +626,18 @@ class JavaToolchain:
             cpus="1",
             max_output_bytes=1_000_000,
         )
+        dep_inc = _offline_dep_incomplete(
+            name,
+            res,
+            (
+                "The following artifacts could not be resolved",
+                "not cached in the local repository",
+                "Cannot access",
+            ),
+            "Required Maven artifacts are not pre-cached in the offline container (/opt/m2). Build a derived image from Dockerfile.checks.java with dependencies pre-fetched and pass --check-image.",
+        )
+        if dep_inc is not None:
+            return dep_inc
         guarded = _common_container_guard(name, res)
         if guarded is not None:
             return guarded
@@ -627,6 +742,14 @@ class RubyToolchain:
             cpus="1",
             max_output_bytes=1_000_000,
         )
+        dep_inc = _offline_dep_incomplete(
+            name,
+            res,
+            ("LoadError", "cannot load such file"),
+            "Required Ruby gems are not pre-installed in the offline container. Build a derived image from Dockerfile.checks.ruby with project gems and pass --check-image.",
+        )
+        if dep_inc is not None:
+            return dep_inc
         guarded = _common_container_guard(name, res)
         if guarded is not None:
             return guarded
@@ -735,6 +858,14 @@ class PhpToolchain:
             cpus="1",
             max_output_bytes=1_000_000,
         )
+        dep_inc = _offline_dep_incomplete(
+            name,
+            res,
+            ("Failed opening required", "vendor/autoload.php"),
+            "Required PHP Composer packages are not pre-installed in the offline container. Vendor dependencies or build a derived image from Dockerfile.checks.php and pass --check-image.",
+        )
+        if dep_inc is not None:
+            return dep_inc
         guarded = _common_container_guard(name, res)
         if guarded is not None:
             return guarded
@@ -916,9 +1047,12 @@ class CppToolchain:
     }
 
     def detect(self, root: Path) -> bool:
-        return any(
-            (root / marker).is_file()
-            for marker in ("CMakeLists.txt", "conan.lock", "conanfile.txt", "conanfile.py", "vcpkg.json", "Makefile")
+        return (
+            any(
+                (root / marker).is_file()
+                for marker in ("CMakeLists.txt", "conan.lock", "conanfile.txt", "conanfile.py", "vcpkg.json", "Makefile")
+            )
+            or _detect_unsupported_cpp_build(root) is not None
         )
 
     def default_image(self) -> str:
@@ -945,13 +1079,49 @@ class CppToolchain:
             max_output_bytes=1_000_000,
             tmp_exec=True,
         )
+        raw_text = res.stdout.decode("utf-8", errors="replace")
+        if res.returncode not in (0, 78, 124, 125, 126, 127) and not res.unavailable and not res.timed_out:
+            if name in {"build", "tests", "types"} and _is_cpp_missing_third_party_dep(raw_text):
+                return CheckResult(
+                    name=name,
+                    status="incomplete",
+                    summary="Missing third-party C/C++ headers or libraries in the offline container. Build a derived image from Dockerfile.checks.cpp with project dependencies and pass --check-image.",
+                )
+            if (
+                name == "types"
+                and (
+                    (root / "CMakeLists.txt").is_file()
+                    or (root / "Makefile").is_file()
+                    or _detect_unsupported_cpp_build(root) is not None
+                )
+                and _is_cpp_missing_include(raw_text)
+            ):
+                return CheckResult(
+                    name=name,
+                    status="incomplete",
+                    summary="C/C++ syntax check could not resolve custom include paths without compile_commands.json; rely on CMake/Make build or supply a prepared --check-image.",
+                )
         guarded = _common_container_guard(name, res)
         if guarded is not None:
             return guarded
-        text = res.stdout.decode("utf-8", errors="replace")
+        text = raw_text
         if name == "build" and "SENTINEL_NO_BUILD" in text:
+            unsupported = _detect_unsupported_cpp_build(root)
+            if unsupported is not None:
+                return CheckResult(
+                    name=name,
+                    status="incomplete",
+                    summary=f"Detected unsupported C/C++ build system ({unsupported[0]}: {unsupported[1]}). Built-in offline C/C++ checks support CMakeLists.txt and Makefile; supply a custom --check-image or run build in project CI.",
+                )
             return CheckResult(name=name, status="incomplete", summary="No CMakeLists.txt or Makefile found for offline C/C++ build.")
         if name == "tests" and ("SENTINEL_NO_TESTS" in text or "No tests were found" in text):
+            unsupported = _detect_unsupported_cpp_build(root)
+            if unsupported is not None and "SENTINEL_NO_TESTS" in text:
+                return CheckResult(
+                    name=name,
+                    status="incomplete",
+                    summary=f"Detected unsupported C/C++ build system ({unsupported[0]}: {unsupported[1]}). Built-in offline C/C++ tests support CTest and Makefile; supply a custom --check-image or run tests in project CI.",
+                )
             return CheckResult(name=name, status="incomplete", summary="No C/C++ CTest or Makefile test target found in repository.")
         if res.returncode == 0:
             return CheckResult(name=name, status="passed", summary="C/C++ tool completed successfully in an offline container.")

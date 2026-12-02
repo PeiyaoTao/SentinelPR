@@ -8,7 +8,7 @@ import tempfile
 from typing import Optional, cast
 
 from sentinel.checks.models import CHECK_NAMES, CheckIssue, CheckName, CheckResult, ValidationReport
-from sentinel.checks.toolchains import detect_toolchain
+from sentinel.checks.toolchains import detect_toolchain, detect_unsupported_ecosystem
 from sentinel.container import ContainerRunner, DockerContainerRunner
 from sentinel.snapshot import MAX_FILE_BYTES, copy_bounded_snapshot
 
@@ -288,12 +288,19 @@ def run_checks(
         staged = Path(directory) / "source"
         staged.mkdir()
         digest, omitted = snapshot(Path(root), staged)
+        unsupported = detect_unsupported_ecosystem(staged) if toolchain in (None, "auto") else None
         adapter = detect_toolchain(staged, explicit=toolchain)
         effective_image = adapter.default_image() if image == "sentinel-checks:local" and adapter.name != "python" else image
         results = []
         for name in dict.fromkeys(names):
             if name == "secrets":
                 result = scan_secrets(staged)
+            elif unsupported is not None:
+                result = CheckResult(
+                    name=cast(CheckName, name),
+                    status="incomplete",
+                    summary=f"Detected unsupported project ecosystem ({unsupported[0]}: {unsupported[1]}). No built-in offline toolchain is configured for this ecosystem; run checks in your project CI.",
+                )
             elif name == "dependencies":
                 result = adapter.audit_dependencies(staged, requirements, timeout)
             else:

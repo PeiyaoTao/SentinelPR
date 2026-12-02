@@ -81,7 +81,8 @@ Secret scanning also needs no Docker or network. It recognizes private-key heade
 | Check timed out | Investigate the workload, then adjust `--check-timeout` if appropriate |
 | Dependency scan incomplete | Check exact-pin syntax, pin completeness, and network access |
 | Source omitted from snapshot | Resolve read/link/budget limitations before treating passing tools as a complete run |
+| Unsupported ecosystem / build system / missing third-party libraries | Check the reported `incomplete` reason (e.g. `Meson`/`Bazel`/`Swift` or missing headers/gems/crates); derive a project-specific image from the base Dockerfile and pass `--check-image` |
 
-A test assertion failure or build failure is a failed check. Collection errors, missing environments, and incomplete execution do not establish a code defect. See [reports](reports.md) for how tool status affects the final outcome.
+A test assertion failure or build failure is a failed check. Collection errors, missing environments, and incomplete execution do not establish a code defect. Unsupported programming languages modified in a PR are explicitly listed under **Incomplete Analysis** (`INCOMPLETE_REVIEW`) with their file extensions rather than silently skipped. See [reports](reports.md) for how tool status affects the final outcome.
 
 PR reproduction tests run through the [sandbox harness](../src/sentinel/harness/sandbox.py) backed by the unified hardened [container runner](../src/sentinel/container.py). It streams the minimal reproduction script over standard input (`tar` without host mounts) into a `--network=none`, `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges` container and defaults to `sentinel-checks:local` (configurable via `SENTINEL_SANDBOX_IMAGE` or `SentinelConfig.sandbox_image`). It does not install `pytest` at runtime, so reproduction fails setup if the selected image lacks `pytest`. Repository review never invokes this reproduction stage.

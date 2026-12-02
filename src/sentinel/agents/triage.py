@@ -4,12 +4,14 @@ Triage Agent: Diff parsing, noise pre-filtering, full-file AST slicing, and trus
 
 import ast
 import fnmatch
+from pathlib import PurePosixPath
 import re
 from typing import Any, Dict, List, Optional, Set
 
 from sentinel.conventions import load_repo_conventions
 from sentinel.languages import (
     ParsedUnit,
+    UNSUPPORTED_SOURCE_SUFFIXES,
     classify_trust_zone_for_profile,
     get_adapter_for_path,
     get_profile_for_path,
@@ -187,9 +189,17 @@ def triage_agent_node(state: PRReviewState) -> Dict[str, Any]:
     changed_lines_map = extract_changed_line_numbers(filtered_hunks)
     index = state.get("quality_index") or RepositoryIndex(head_files)
     all_symbols: List[ASTSymbolScope] = []
+    unsupported_files: List[str] = []
+    existing_uninspected = set(state.get("uninspected_files", []))
+    unsupported_reasons: Dict[str, str] = dict(state.get("uninspected_reasons", {}))
 
     for file_path, changed_lines in changed_lines_map.items():
         if not is_supported_source_file(file_path):
+            suffix = PurePosixPath(file_path.replace("\\", "/")).suffix.lower()
+            if suffix in UNSUPPORTED_SOURCE_SUFFIXES:
+                if file_path not in existing_uninspected:
+                    unsupported_files.append(file_path)
+                unsupported_reasons[file_path] = f"unsupported language ({suffix}); no static analyzer registered"
             continue
         content = head_files.get(file_path, "")
         if content:
@@ -226,6 +236,8 @@ def triage_agent_node(state: PRReviewState) -> Dict[str, Any]:
         "quality_index": index,
         "review_profile": review_profile,
         "repo_conventions": repo_conventions,
+        "uninspected_files": unsupported_files,
+        "uninspected_reasons": unsupported_reasons,
         "candidate_findings": [],  # initialize empty list for reducers
         "repro_tests": {},
         "verified_findings": [],

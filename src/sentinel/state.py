@@ -229,6 +229,7 @@ class ConsolidatedReport(BaseModel):
     risk_assessment: Optional[RiskAssessment] = None
     risk_indicators: List[RiskIndicator] = Field(default_factory=list)
     uninspected_files: List[str] = Field(default_factory=list)
+    uninspected_reasons: Dict[str, str] = Field(default_factory=dict)
     repository_inventory: Optional[RepositoryInventory] = None
     project_assessment: Optional[ProjectAssessment] = None
     critic_audit: List[CriticAudit] = Field(default_factory=list)
@@ -258,6 +259,7 @@ class PRReviewState(TypedDict, total=False):
     risk_assessment: Optional[RiskAssessment]
     risk_indicators: Annotated[List[RiskIndicator], operator.add]
     uninspected_files: Annotated[List[str], operator.add]
+    uninspected_reasons: Dict[str, str]
     review_outcome: Optional[ReviewOutcome]
     consolidated_report: Optional[ConsolidatedReport]
 
