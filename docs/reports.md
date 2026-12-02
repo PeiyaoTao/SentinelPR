@@ -68,7 +68,7 @@ Keep/inconclusive decisions remain visible in the inventory and exports. When mo
 | Complete within supported scope | Static analysis completed within its supported scope/budgets; not exhaustive model or semantic review |
 | Snapshot identifier | Identifies the input to that analysis/check stage; quality and validation can use different file sets |
 
-A passing test check means pytest completed successfully on the validation snapshot. Dependency auditing covers the supplied pins; secret scanning covers supported patterns in the current snapshot. None implies complete architectural, authorization, or runtime-performance analysis.
+A passing test check means the active toolchain's test suite (`pytest`, `npm test`, `go test`, `cargo test`, `mvn test`, `dotnet test`, `ctest`, Ruby, or PHP tests) completed successfully inside its offline container on the validation snapshot. Dependency auditing covers supplied exact pins (or statically parsed ecosystem lockfiles); secret scanning covers supported patterns in the current snapshot. Unsupported languages modified in a PR, unsupported build systems, and missing offline third-party dependencies are disclosed explicitly via `uninspected_reasons` / `incomplete` outcomes rather than passing silently. None implies complete architectural, authorization, or runtime-performance analysis.
 
 ## Export formats
 
