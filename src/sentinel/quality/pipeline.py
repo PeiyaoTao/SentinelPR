@@ -36,9 +36,9 @@ def quality_review_node(state):
     index = state.get("quality_index") or RepositoryIndex(state.get("head_files", {}))
     findings = analyze_quality(index, config)
     limitations = [
-        "Specialists inspect Python statically. Quality observations are advisory, not demonstrated defects.",
-        "Import edges cover unconditional module-level imports under repository-root and src layouts; conditional, dynamic and unresolved imports are not complete dependencies.",
-        "Call relationships resolve direct local/imported top-level functions only; methods, closures and dynamic dispatch can remain unresolved.",
+        "Specialists inspect supported source files statically (Python via stdlib AST; other supported languages via Tree-sitter structural metrics and general heuristics). Quality observations are advisory, not demonstrated defects.",
+        "Import edges cover unconditional top-level/relative imports; conditional, dynamic and unresolved imports are not complete dependencies.",
+        "Call relationships resolve conservative direct/imported calls only; methods, closures and dynamic dispatch can remain unresolved.",
         "Security paths are local syntactic hypotheses, not whole-program taint or authorization analysis; performance hypotheses require workload evidence.",
         *index.limitations,
     ]
@@ -63,9 +63,9 @@ def quality_review_node(state):
     policy = {"rules_version": 1, **{k: v for k, v in config.model_dump().items() if k.startswith("quality_")}}
     review = QualityReview(
         snapshot_id=index.snapshot_id, policy_id=digest(json.dumps(policy, sort_keys=True)),
-        analyzed_files=sorted(index.trees), specialists=list(SPECIALISTS), findings=findings,
+        analyzed_files=sorted(index.units), specialists=list(SPECIALISTS), findings=findings,
         limitations=limitations, unresolved_calls=index.unresolved_calls,
-        complete=(bool(index.trees) or repository is None) and not index.errors and not state.get("uninspected_files") and not capped,
+        complete=(bool(index.units) or repository is None) and not index.errors and not state.get("uninspected_files") and not capped,
     )
     if state.get("quality_baseline_path"):
         compare_baseline(review, repository, state["quality_baseline_path"])

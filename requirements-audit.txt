@@ -177,6 +177,18 @@ tomli==2.4.1
     # via pip-audit
 tomli-w==1.2.0
     # via pip-audit
+tree-sitter==0.27.0
+    # via
+    #   sentinel-pr (pyproject.toml)
+    #   tree-sitter-language-pack
+tree-sitter-c-sharp==0.24.0
+    # via tree-sitter-language-pack
+tree-sitter-embedded-template==0.25.0
+    # via tree-sitter-language-pack
+tree-sitter-language-pack==0.13.0
+    # via sentinel-pr (pyproject.toml)
+tree-sitter-yaml==0.7.2
+    # via tree-sitter-language-pack
 truststore==0.10.4
     # via
     #   httpcore2

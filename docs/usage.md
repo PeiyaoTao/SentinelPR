@@ -28,9 +28,9 @@ Create output parent directories first. The CLI exports Markdown (`--markdown`),
 
 Repository mode honors Git ignore rules and includes tracked files plus non-ignored untracked files. Plain directories use built-in exclusions for dependencies, virtual environments, build outputs, and version-control metadata. Links and junctions are not followed. Avoid concurrent edits when you need consistent source contents.
 
-Python files receive code analysis. Recognized README, packaging, requirements, and CI files provide project context. Secret/private-key files are excluded from repository model/static context. The separate [secret scanner](validation.md) can inspect tracked credentials while reporting locations without values.
+All 12 registered source languages (Python, JavaScript, TypeScript, TSX, Go, Rust, Java, C, C++, C#, Ruby, PHP) receive code analysis. Recognized README, packaging, lockfile, manifest, and CI files provide project context. Secret/private-key files are excluded from repository model/static context. The separate [validation runner and secret scanner](validation.md) support `--toolchain auto|python|node|go|rust|java|ruby|php|csharp|cpp`, pure-static lockfile CVE auditing, and tracked secret scanning while reporting locations without values.
 
-Unsupported source languages, parse errors, read failures, and budget omissions are disclosed. Empty or documentation-only repositories produce an incomplete code review. The default repository graph does not import project modules, run tests/builds, or execute reproduction scripts; use `--checks` for validation. PR mode can attempt a supported reproduction in Docker even with `--provider heuristics`.
+Unsupported source languages, unsupported build systems, parse errors, read failures, and budget omissions are disclosed explicitly (`uninspected_reasons` / `INCOMPLETE_REVIEW`) in both PR and repository modes. Empty or documentation-only repositories produce an incomplete code review. The default repository graph does not import project modules, run tests/builds, or execute reproduction scripts; use `--checks` for offline containerized validation. PR mode can attempt supported reproductions in Docker across all 12 registered language sandboxes.
 
 ## Model-assisted review
 

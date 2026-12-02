@@ -3,9 +3,9 @@ Consolidator Agent: Validates diff-hunk line offsets (preventing GitHub 422 erro
 and produces structured PR findings for the deep report module.
 """
 
-import ast
 from typing import Any, Dict, List, Set
 
+from sentinel.languages import get_adapter_for_path
 from sentinel.report import finalize_report, generate_sarif
 from sentinel.runtime import get_active_config
 from sentinel.state import (
@@ -50,24 +50,18 @@ def _build_comment_body(finding: Finding, head_files: Dict[str, str]) -> str:
     )
     if finding.exact_replacement:
         target_content = head_files.get(finding.file_path, "")
+        adapter = get_adapter_for_path(finding.file_path)
         is_valid_replacement = False
-        if target_content:
-            lines = target_content.splitlines()
-            repl = finding.exact_replacement
-            start_idx = max(0, repl.start_line - 1)
-            end_idx = min(len(lines), repl.end_line)
-            candidate_lines = lines[:start_idx] + repl.replacement_text.splitlines() + lines[end_idx:]
-            try:
-                ast.parse("\n".join(candidate_lines))
-                is_valid_replacement = True
-            except SyntaxError:
-                is_valid_replacement = False
-        else:
-            try:
-                ast.parse(finding.exact_replacement.replacement_text)
-                is_valid_replacement = True
-            except SyntaxError:
-                is_valid_replacement = False
+        if adapter is not None:
+            if target_content:
+                lines = target_content.splitlines()
+                repl = finding.exact_replacement
+                start_idx = max(0, repl.start_line - 1)
+                end_idx = min(len(lines), repl.end_line)
+                candidate_lines = lines[:start_idx] + repl.replacement_text.splitlines() + lines[end_idx:]
+                is_valid_replacement = adapter.is_valid_syntax("\n".join(candidate_lines))
+            else:
+                is_valid_replacement = adapter.is_valid_syntax(finding.exact_replacement.replacement_text)
 
         if is_valid_replacement:
             comment_body += f"```suggestion\n{finding.exact_replacement.replacement_text}\n```\n\n"
@@ -140,7 +134,8 @@ def consolidator_agent_node(state: PRReviewState) -> Dict[str, Any]:
         rejected_findings_count=total_candidates - accepted_count,
         risk_assessment=state.get("risk_assessment"),
         risk_indicators=state.get("risk_indicators", []),
-        uninspected_files=state.get("uninspected_files", []),
+        uninspected_files=list(dict.fromkeys(state.get("uninspected_files", []))),
+        uninspected_reasons=dict(state.get("uninspected_reasons", {})),
         review_profile=state.get("review_profile"),
     )
     finalize_report(report)

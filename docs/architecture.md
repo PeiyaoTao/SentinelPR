@@ -8,7 +8,7 @@
 
 ```mermaid
 flowchart TD
-    Input[Diff and base/head source] --> Triage[Filter, slice Python scopes, resolve profile & conventions]
+    Input[Diff and base/head source] --> Triage[Filter, slice polyglot AST/Tree-sitter scopes, resolve profile & conventions]
     Triage --> Logic[Logic rules]
     Triage --> Security[Security rules]
     Triage --> Bloat[Anti-bloat rules]
@@ -26,15 +26,15 @@ flowchart TD
     Report --> Checks[GitHub entry point attaches requested validation]
 ```
 
-Triage uses changed line ranges and available full head files to extract enclosing Python scopes, resolves the automatic `quick` / `standard` / `deep` depth profile, and loads bounded untrusted repository conventions (`AGENTS.md`, `CLAUDE.md`, `.sentinel/instructions.md`, `.sentinel/path_rules.json`) from [conventions.py](../src/sentinel/conventions.py). When enabled on `standard` or `deep` PRs, [discovery.py](../src/sentinel/agents/discovery.py) clusters changed files into coupled semantic bundles and emits untested defect hypotheses (`hypothesis=True`) gated by downstream synthesis and the critic. The shared critic batches findings across semantic bundles, uses prefix-cached system prompts + on-demand rule checklists, and records retained and discarded candidates. PR specialist observations must intersect changed locations; matching fingerprints in supplied base source are suppressed.
+Triage uses changed line ranges and available full head files to extract enclosing scopes across 12 supported languages (Python via `ast`, non-Python via Tree-sitter adapters in `src/sentinel/languages/`), resolves the automatic `quick` / `standard` / `deep` depth profile, and loads bounded untrusted repository conventions (`AGENTS.md`, `CLAUDE.md`, `.sentinel/instructions.md`, `.sentinel/path_rules.json`) from [conventions.py](../src/sentinel/conventions.py). Unsupported source languages modified in a PR are explicitly recorded in `uninspected_files` / `uninspected_reasons` (`INCOMPLETE_REVIEW`). When enabled on `standard` or `deep` PRs, [discovery.py](../src/sentinel/agents/discovery.py) clusters changed files into coupled semantic bundles and emits untested defect hypotheses (`hypothesis=True`) gated by downstream synthesis and the critic. The shared critic batches findings across semantic bundles, uses prefix-cached system prompts + language checklists, and records retained and discarded candidates. PR specialist observations must intersect changed locations; matching fingerprints in supplied base source are suppressed.
 
-Reproduction uses deterministic templates first (principally for mutable-default candidates) and optional bounded LLM synthesis with sanitized-traceback repair up to `max_test_repair_attempts`. Reproduction executes through the unified hardened [container runner](../src/sentinel/container.py) (`--network=none`, tar-over-stdin, zero host mounts) via [sandbox.py](../src/sentinel/harness/sandbox.py); missing infrastructure is not dynamic proof.
+Reproduction uses deterministic templates first (principally for Python mutable-default candidates) and optional bounded LLM synthesis (validated with Python `ast` or Tree-sitter syntax parsers for non-Python targets) with sanitized-traceback repair up to `max_test_repair_attempts`. Reproduction executes through the unified hardened [container runner](../src/sentinel/container.py) (`--network=none`, tar-over-stdin, zero host mounts) across all 12 language sandboxes via [sandbox.py](../src/sentinel/harness/sandbox.py); missing infrastructure or Docker images default fail-closed to `UNTESTED` or `SANDBOX_UNAVAILABLE`.
 
 ## Repository flow
 
 ```mermaid
 flowchart LR
-    Collect[Bounded working-directory collection] --> Triage[Python scopes]
+    Collect[Bounded working-directory collection] --> Triage[Polyglot scopes]
     Triage --> Rules[Logic / security / anti-bloat rules]
     Rules --> Critic[Shared critic and decision audit]
     Critic --> Quality[Static specialists]
@@ -69,6 +69,6 @@ The [project constitution](../AGENTS.md) defines three trust zones: perimeter va
 
 ## Practical limits
 
-Code analysis currently supports Python. Repository collection discloses recognized unsupported source files; PR mode should not be treated as a complete review of other languages. PR context is limited to supplied files; the GitHub loader supplies changed files, not the whole project for model reasoning.
+Code analysis natively supports 12 registered languages (`python`, `javascript`, `typescript`, `tsx`, `go`, `rust`, `java`, `c`, `cpp`, `csharp`, `ruby`, `php`). Both PR triage and repository collection explicitly disclose recognized unsupported source files (`uninspected_files` + `uninspected_reasons`), marking the review incomplete rather than passing silently. PR context is limited to supplied files; the GitHub loader supplies changed files, not the whole project for model reasoning.
 
 General dead-code analysis, whole-program taint/authorization analysis, runtime profiling, measured test coverage, and exhaustive system-design review are not implemented. Adding more model agents would not by itself supply missing contracts or runtime evidence. Precision must be evaluated through [tests and labeled cases](development.md).

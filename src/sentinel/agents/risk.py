@@ -3,10 +3,9 @@ Risk & Blast Radius Agent: Evaluates PR churn density, cyclomatic complexity,
 public perimeter exposure, and missing test coverage risks.
 """
 
-import ast
 from typing import Any, Dict, List, Optional, Tuple
 
-from sentinel.quality.index import compute_cyclomatic_complexity
+from sentinel.languages import get_adapter_by_name, get_adapter_for_path
 from sentinel.runtime import get_active_config
 from sentinel.snapshot import is_test_file
 from sentinel.state import (
@@ -28,11 +27,13 @@ def compute_symbol_cyclomatic_complexity(symbol: ASTSymbolScope) -> int:
     Calculates cyclomatic complexity for a symbol scope by counting
     decision points and branch control flow nodes.
     """
-    try:
-        tree = ast.parse(symbol.code_snippet)
-    except SyntaxError:
-        return 1
-    return compute_cyclomatic_complexity(tree, include_nested=True)
+    adapter = get_adapter_for_path(symbol.file_path)
+    if adapter is None:
+        try:
+            adapter = get_adapter_by_name(symbol.language)
+        except ValueError:
+            return 1
+    return adapter.cyclomatic_complexity(symbol.code_snippet)
 
 
 def compute_churn(hunks: List[Any]) -> int:

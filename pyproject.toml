@@ -15,7 +15,12 @@ dependencies = [
     "requests>=2.31.0",
     "pydantic>=2.7.0",
     "langgraph>=0.2.0",
+    "tree-sitter>=0.25.2",
+    "tree-sitter-language-pack>=0.13.0,<1.0",
 ]
+
+[tool.setuptools.package-data]
+sentinel = ["languages/queries/**/*.scm"]
 
 [project.optional-dependencies]
 dev = [

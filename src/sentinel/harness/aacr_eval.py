@@ -13,8 +13,12 @@ from sentinel.graph import review_pr
 from sentinel.llm import ReplayTransport
 
 
-def load_aacr_dataset(path: str | Path) -> list[dict[str, Any]]:
-    """Load an AACR-Bench JSON list, wrapper dict {'cases': [...]}, or JSONL file filtered to Python PRs."""
+def load_aacr_dataset(
+    path: str | Path,
+    *,
+    languages: Optional[set[str]] = None,
+) -> list[dict[str, Any]]:
+    """Load an AACR-Bench JSON list, wrapper dict {'cases': [...]}, or JSONL file filtered by language."""
     raw = Path(path).read_text(encoding="utf-8").strip()
     if not raw:
         return []
@@ -28,7 +32,10 @@ def load_aacr_dataset(path: str | Path) -> list[dict[str, Any]]:
             cases = parsed["cases"]
         else:
             raise ValueError("AACR dataset must be a JSON list, {'cases': [...]}, or JSONL file")
-    return [c for c in cases if str(c.get("language", "python")).lower() == "python"]
+    allowed = {"python"} if languages is None else {lang.strip().lower() for lang in languages if lang.strip()}
+    if "all" in allowed:
+        return cases
+    return [c for c in cases if str(c.get("language", "python")).lower() in allowed]
 
 
 def _normalize_gt(case: dict[str, Any]) -> list[dict[str, Any]]:
@@ -177,6 +184,7 @@ def evaluate(
         scored = score_case(expected, state.get("verified_findings", []), line_tolerance=line_tolerance)
         rows.append({
             "id": case_id,
+            "language": str(case.get("language", "python")).lower(),
             "repo": case.get("repo", ""),
             "outcome": report.review_outcome.value,
             "review_profile": report.review_profile,
@@ -186,12 +194,17 @@ def evaluate(
             "llm_usage": report.llm_usage,
         })
 
+    by_language: dict[str, dict[str, Any]] = {}
+    for lang in sorted({r["language"] for r in rows}):
+        by_language[lang] = _aggregate_metrics([r for r in rows if r["language"] == lang])
+
     dataset_hash = hashlib.sha256(json.dumps(cases, sort_keys=True).encode("utf-8")).hexdigest()
     return {
         "mode": mode,
         "dataset_hash": dataset_hash,
         "line_tolerance": line_tolerance,
         "metrics": _aggregate_metrics(rows),
+        "by_language": by_language,
         "cases": rows,
     }
 
@@ -218,8 +231,9 @@ def compare_results(baseline: dict[str, Any], current: dict[str, Any]) -> dict[s
 
 
 def main(argv: Optional[list[str]] = None) -> None:
-    parser = argparse.ArgumentParser(description="Evaluate SentinelPR on AACR-Bench-format Python PR cases")
+    parser = argparse.ArgumentParser(description="Evaluate SentinelPR on AACR-Bench-format PR cases")
     parser.add_argument("--dataset", default="benchmarks/aacr-python-sample.json", help="Path to AACR JSON/JSONL dataset")
+    parser.add_argument("--languages", default="python", help="Comma-separated language filter or 'all' (default: python)")
     parser.add_argument("--responses", help="Optional JSON file mapping case_id -> list of ReplayTransport payloads")
     parser.add_argument("--live", action="store_true", help="Make live LLM discovery/critic calls instead of offline rules")
     parser.add_argument("--line-tolerance", type=int, default=3, help="Allowed line offset when matching labels")
@@ -228,7 +242,8 @@ def main(argv: Optional[list[str]] = None) -> None:
     parser.add_argument("--output", help="Write full evaluation report JSON to PATH")
     args = parser.parse_args(argv)
 
-    cases = load_aacr_dataset(args.dataset)
+    langs = {part.strip().lower() for part in args.languages.split(",") if part.strip()}
+    cases = load_aacr_dataset(args.dataset, languages=langs)
     responses = json.loads(Path(args.responses).read_text(encoding="utf-8")) if args.responses else None
     result = evaluate(cases, responses=responses, live=args.live, line_tolerance=args.line_tolerance)
     if args.compare:
@@ -240,6 +255,8 @@ def main(argv: Optional[list[str]] = None) -> None:
         out.write_text(json.dumps(result, indent=2), encoding="utf-8")
 
     summary: dict[str, Any] = {"mode": result["mode"], "metrics": result["metrics"]}
+    if len(result["by_language"]) > 1 or any(lang != "python" for lang in result["by_language"]):
+        summary["by_language"] = result["by_language"]
     if "comparison" in result:
         summary["comparison"] = result["comparison"]
     print(json.dumps(summary, indent=2))

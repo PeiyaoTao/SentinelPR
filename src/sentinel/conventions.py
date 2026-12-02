@@ -5,7 +5,45 @@ import json
 from pathlib import Path
 from typing import Iterable, Optional
 
+from sentinel.languages import get_language_for_path
+from sentinel.snapshot import is_test_file
 from sentinel.state import TrustZone
+
+_LANGUAGE_CHECKLISTS = {
+    "typescript": (
+        "TypeScript/JS checks: verify strict equality (===), escaped DOM/JSX rendering, parameterized SQL, and non-empty catch handlers."
+    ),
+    "tsx": (
+        "TypeScript/JS checks: verify strict equality (===), escaped DOM/JSX rendering, parameterized SQL, and non-empty catch handlers."
+    ),
+    "javascript": (
+        "TypeScript/JS checks: verify strict equality (===), escaped DOM/JSX rendering, parameterized SQL, and non-empty catch handlers."
+    ),
+    "go": (
+        "Go checks: check returned errors (never discard silently), avoid defer/goroutine loop captures, and parameterize SQL and exec.Command calls."
+    ),
+    "java": (
+        "Java checks: parameterize PreparedStatement SQL, avoid Runtime.exec/unsafe readObject deserialization, and never swallow exceptions in empty catch blocks."
+    ),
+    "rust": (
+        "Rust checks: audit unsafe block invariants, avoid .unwrap()/.expect() on PERIMETER paths, and parameterize Command/SQL inputs."
+    ),
+    "c": (
+        "C/C++ checks: avoid unbounded gets/strcpy/sprintf, validate buffer lengths, avoid shell system()/popen(), and use constant format strings."
+    ),
+    "cpp": (
+        "C/C++ checks: avoid unbounded gets/strcpy/sprintf, validate buffer lengths, avoid shell system()/popen(), and use constant format strings."
+    ),
+    "csharp": (
+        "C# checks: parameterize SqlCommand/EF raw SQL, avoid BinaryFormatter and dynamic Process.Start, and never swallow exceptions in empty catch blocks."
+    ),
+    "ruby": (
+        "Ruby checks: avoid eval/system with interpolation, use YAML.safe_load instead of YAML.load/Marshal.load."
+    ),
+    "php": (
+        "PHP checks: avoid shell_exec/system/eval on untrusted data, pass allowed_classes => false or use json_decode instead of unserialize."
+    ),
+}
 
 _INSTRUCTION_CANDIDATES = ("AGENTS.md", "CLAUDE.md", ".sentinel/instructions.md")
 _PATH_RULES_FILE = ".sentinel/path_rules.json"
@@ -114,10 +152,17 @@ def select_rule_templates(
             "INTERNAL_CORE checks: honor typed invariants, avoid silent exception swallowing, check boundary conditions and shared state mutation."
         )
 
-    if any(p.startswith("tests/") or p.split("/")[-1].startswith("test_") for p in paths):
+    if any(is_test_file(p) for p in paths):
         sections.append(
             "Test paths: ignore deterministic test fixtures unless non-placeholder secrets appear or assertions silently pass."
         )
+
+    lang_notes = dict.fromkeys(
+        _LANGUAGE_CHECKLISTS[lang]
+        for p in paths
+        if (lang := get_language_for_path(p)) in _LANGUAGE_CHECKLISTS
+    )
+    sections.extend(lang_notes)
 
     if conventions is not None and conventions.path_rules:
         matched: list[str] = []

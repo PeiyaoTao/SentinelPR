@@ -41,7 +41,7 @@ Replace the model placeholder before running. In Bash, set the same variables wi
 | Contextual quality advice | 5 | 18,000 characters of serialized observations/excerpts; system instructions are additional | `--no-llm-quality` or `SENTINEL_LLM_QUALITY=false` |
 | Repository project assessment | 1 | 48,000 characters of serialized project context; system instructions are additional | Select `heuristics` to disable all model stages |
 
-Stage budgets start at 8 critic findings and 5 quality groups and scale smoothly up to hard ceilings (16 / 10) for PRs modifying more than 10 Python files when `SENTINEL_LLM_ADAPTIVE_BUDGET=true`. When both stages are enabled with sufficient budget, `ReviewBudget` protects 30% of the shared time/output allowance so earlier stages cannot starve `quality`, while allowing unused critic budget to roll over. Static analysis and executable validation continue regardless of model budgets. Security/correctness candidates are prioritized before lower-severity advice.
+Stage budgets start at 8 critic findings and 5 quality groups and scale smoothly up to hard ceilings (16 / 10) for PRs modifying more than 10 supported source files when `SENTINEL_LLM_ADAPTIVE_BUDGET=true`. When both stages are enabled with sufficient budget, `ReviewBudget` protects 30% of the shared time/output allowance so earlier stages cannot starve `quality`, while allowing unused critic budget to roll over. Static analysis and executable validation continue regardless of model budgets. Security/correctness candidates are prioritized before lower-severity advice.
 
 | Environment variable | Default | Scope |
 | --- | --- | --- |
@@ -52,12 +52,14 @@ Stage budgets start at 8 critic findings and 5 quality groups and scale smoothly
 | `SENTINEL_LLM_CACHE_DIR` | Empty (disabled) | Optional persistent directory for exact-context response reuse |
 | `SENTINEL_LLM_MAX_EVIDENCE_ROUNDS` | `1` (max `2`) | Bounded follow-up evidence rounds for critic and contextual quality stages |
 | `SENTINEL_LLM_MAX_CONCURRENCY` | `4` (range `1..8`) | Bounded worker concurrency across independent discovery/critic/quality bundles |
-| `SENTINEL_LLM_ADAPTIVE_BUDGET` | `true` | Scale critic/quality call caps smoothly for PRs > 10 Python files (hard cap 16/10) |
+| `SENTINEL_LLM_ADAPTIVE_BUDGET` | `true` | Scale critic/quality call caps smoothly for PRs > 10 supported source files (hard cap 16/10) |
 | `SENTINEL_REVIEW_PROFILE` | `auto` | PR depth tier (`auto`, `quick`, `standard`, `deep`); `quick` skips discovery and follow-up loops |
 | `SENTINEL_LLM_DISCOVERY` | `false` (`true` in PR workflow) | Enable bounded LLM semantic bug discovery (candidates remain untested hypotheses until verified) |
 | `SENTINEL_DISCOVERY_MAX_BUNDLES` | `4` (range `0..16`) | Maximum semantic file bundles examined by discovery (`deep` allows up to `2x`, capped at `16`) |
 | `SENTINEL_DISCOVERY_CONTEXT_CHARS` | `16000` (min `2000`) | Character budget for each semantic discovery bundle payload |
-| `SENTINEL_SANDBOX_IMAGE` | `sentinel-checks:local` | Prepared offline container image used by PR reproduction tests |
+| `SENTINEL_SANDBOX_IMAGE` | `sentinel-checks:local` | Prepared offline container image used by Python PR reproduction tests (non-Python languages route to `sentinel-checks-<lang>:local`) |
+| `SENTINEL_OSV_DB_PATH` | Empty (disabled) | Optional local offline OSV JSON database path for pure-static lockfile CVE auditing |
+| `SENTINEL_OSV_ONLINE` | `false` | Opt-in online OSV.dev batch advisory lookup for statically parsed lockfiles (no target code executed) |
 
 Deadlines terminate the local HTTP worker. They cannot guarantee the provider immediately stops remote generation or billing. Output limits do not cover input tokens or guarantee a monetary cost; reasoning-token accounting depends on the endpoint. Use reported usage to tune these limits, especially for reasoning models. A deeper review can increase these values and `SENTINEL_QUALITY_MAX_GROUPS` explicitly.
 

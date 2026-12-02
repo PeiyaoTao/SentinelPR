@@ -42,12 +42,16 @@ This uses the configured critic/quality/project models and consumes their usage 
 
 The existing [four-case advice evaluation](development.md#comparing-advice-models) measures keep/recommend/inconclusive judgments separately. Human review is still needed to score recommendation usefulness.
 
-## AACR-Bench Python PR evaluation
+## AACR-Bench Python & Polyglot PR evaluation
 
 To evaluate multi-file PR bug detection (including semantic discovery + critic verification) on AACR-Bench-format PR datasets:
 
 ```sh
+# Python benchmark
 python -m sentinel.harness.aacr_eval --dataset benchmarks/aacr-python-sample.json --responses benchmarks/aacr-python-replay.json
+
+# 8-language polyglot benchmark (c, csharp, go, java, php, ruby, rust, typescript)
+python -m sentinel.harness.aacr_eval --dataset benchmarks/aacr-polyglot-sample.json --responses benchmarks/aacr-polyglot-replay.json --languages all
 ```
 
-The harness scores `LOGIC`/`SECURITY` precision, recall, F1, clean-PR alert rate, median latency, and total token usage with configurable `--line-tolerance`, and supports `--live` and `--compare ... --fail-on-regression`. The sample dataset [benchmarks/aacr-python-sample.json](../benchmarks/aacr-python-sample.json) and replay cassette [benchmarks/aacr-python-replay.json](../benchmarks/aacr-python-replay.json) are enforced in [ci.yml](../.github/workflows/ci.yml).
+The harness scores `LOGIC`/`SECURITY` precision, recall, F1, clean-PR alert rate, median latency, and total token usage (plus per-language breakdowns via `by_language` / `--languages`) with configurable `--line-tolerance`, and supports `--live` and `--compare ... --fail-on-regression`. [benchmarks/aacr-python-sample.json](../benchmarks/aacr-python-sample.json), [benchmarks/aacr-polyglot-sample.json](../benchmarks/aacr-polyglot-sample.json), and their replay cassettes are enforced in [ci.yml](../.github/workflows/ci.yml).

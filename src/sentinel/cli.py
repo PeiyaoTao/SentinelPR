@@ -75,6 +75,7 @@ def main():
     parser.add_argument("--baseline", metavar="PATH", help="Compare repository quality findings with a saved baseline")
     parser.add_argument("--save-baseline", metavar="PATH", help="Save a complete repository quality review as a baseline")
     parser.add_argument("--checks", help="Comma-separated project checks or all: lint,types,tests,build,dependencies,secrets (requires --repo)")
+    parser.add_argument("--toolchain", choices=["auto", "python", "node", "go", "rust", "java", "ruby", "php", "csharp", "cpp"], default="auto", help="Check toolchain adapter (default: auto)")
     parser.add_argument("--check-image", default="sentinel-checks:local", help="Prepared offline validation image")
     parser.add_argument("--check-timeout", type=int, default=300, help="Timeout in seconds per validation tool")
     parser.add_argument("--requirements", default="requirements-audit.txt", help="Pinned audit requirements path relative to the repository")
@@ -118,7 +119,17 @@ def main():
             if selected_checks:
                 from sentinel.checks.runner import run_checks
                 from sentinel.report import attach_validation
-                attach_validation(report, run_checks(args.repo, selected_checks, args.check_image, args.check_timeout, args.requirements))
+                attach_validation(
+                    report,
+                    run_checks(
+                        args.repo,
+                        selected_checks,
+                        args.check_image,
+                        args.check_timeout,
+                        args.requirements,
+                        toolchain=args.toolchain,
+                    ),
+                )
             print(report.summary_markdown)
             export_report(report, markdown_path=args.markdown, sarif_path=args.sarif, html_path=args.html, json_path=args.json)
             if args.trace:

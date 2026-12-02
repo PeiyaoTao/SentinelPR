@@ -6,24 +6,27 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from sentinel.languages import is_supported_source_file
 from sentinel.llm import get_llm_client
 from sentinel.repository import is_test_file
 from sentinel.runtime import get_active_config
 from sentinel.state import CriticDecision, PRReviewState, ProjectAdvice, ProjectAssessment
+
+_MANIFEST_HINTS = ("pyproject.toml", "package.json", "go.mod", "Cargo.toml", "pom.xml")
 
 
 def assess_project(state: PRReviewState) -> ProjectAssessment:
     inventory = state["repository_inventory"]
     paths = set(inventory.files) - set(inventory.excluded_files)
     assessment = ProjectAssessment(limitations=[
-        "Code checks use Python AST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.",
+        "Code checks use AST/CST/pattern rules and deterministic criticism; this is not exhaustive semantic verification.",
         "The static review stage does not import project modules, run tests, or execute generated reproduction scripts; requested validation is reported separately.",
         "Test and CI file presence indicates project structure, not passing tests or measured coverage.",
         "The snapshot contains local working-directory contents, including non-ignored untracked files; it is not an immutable commit snapshot.",
     ])
     assessment.limitations.extend(state.get("critic_limitations", []))
     readmes = sorted(p for p in paths if Path(p).name.lower().startswith("readme"))
-    tests = sorted(p for p in paths if p.endswith(".py") and is_test_file(p))
+    tests = sorted(p for p in paths if is_supported_source_file(p) and is_test_file(p))
     workflows = sorted(p for p in paths if p.startswith(".github/workflows/") or p in {".gitlab-ci.yml", "Jenkinsfile"})
     if readmes:
         assessment.strengths.append(f"A README was discovered ({readmes[0]}), providing a place to document setup and supported behavior.")
@@ -34,11 +37,11 @@ def assess_project(state: PRReviewState) -> ProjectAssessment:
             recommendation="Add setup instructions, a runnable example, supported behavior, and test commands.",
         ))
     if tests:
-        assessment.strengths.append(f"The inventory includes {len(tests)} Python test file(s); preserve and expand this regression-test structure.")
+        assessment.strengths.append(f"The inventory includes {len(tests)} test file(s); preserve and expand this regression-test structure.")
     elif inventory.analyzed_files:
         assessment.advice.append(ProjectAdvice(
             title="Establish a regression-test baseline", priority="high",
-            rationale="Python source is present, but no conventional Python test files were discovered.",
+            rationale="Source code is present, but no conventional test files were discovered.",
             recommendation="Start with behavioral tests for public entry points and reproduced defects; make the suite runnable with one documented command.",
             evidence=inventory.analyzed_files[:3],
         ))
@@ -51,8 +54,9 @@ def assess_project(state: PRReviewState) -> ProjectAssessment:
             recommendation="Add a deterministic test and package-install check, or document the external validation pipeline and ownership.",
             evidence=tests[:3],
         ))
-    if "pyproject.toml" in paths:
-        assessment.strengths.append("pyproject.toml provides a central location for Python packaging and tool configuration.")
+    found_manifests = [m for m in _MANIFEST_HINTS if m in paths]
+    if found_manifests:
+        assessment.strengths.append(f"{', '.join(found_manifests)} provides a central location for packaging and tool configuration.")
     large = sorted((p for p in inventory.analyzed_files if len(state["head_files"][p].splitlines()) > 500))
     if large:
         assessment.advice.append(ProjectAdvice(
@@ -86,8 +90,8 @@ class _ModelAssessment(BaseModel):
 def _project_context(state: PRReviewState, budget: int) -> tuple[str, list[str]]:
     inventory = state["repository_inventory"]
     payload: dict[str, Any] = {
-        "scope": "Local repository review; Python source and project metadata, without executing tests",
-        "analyzed_python_files": len(inventory.analyzed_files),
+        "scope": "Local repository review; supported source files and project metadata, without executing tests",
+        "analyzed_source_files": len(inventory.analyzed_files),
         "uninspected_file_count": len(inventory.uninspected_files),
         "file_inventory_sample": sorted(set(inventory.analyzed_files + inventory.context_files))[:100],
         "source_excerpts": {},

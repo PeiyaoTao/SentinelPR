@@ -7,6 +7,7 @@ import re
 from typing import Any, Dict, List
 import uuid
 
+from sentinel.languages import evaluate_declarative_rules_for_symbols, get_language_for_path
 from sentinel.state import (
     ASTSymbolScope,
     Finding,
@@ -20,14 +21,27 @@ from sentinel.state import (
 
 
 SECRET_PATTERNS = [
-    (re.compile(r"""(?i)(?:password|secret|api_key|access_token|private_key)\s*=\s*['"][a-zA-Z0-9_\-]{16,}['"]"""), "Hardcoded Credential/Secret"),
+    (re.compile(r"""(?i)(?:password|secret|api_key|access_token|private_key)\s*:?=\s*['"][a-zA-Z0-9_\-]{16,}['"]"""), "Hardcoded Credential/Secret"),
     (re.compile(r"""AKIA[0-9A-Z]{16}"""), "Hardcoded AWS Access Key"),
+    (re.compile(r"""-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----"""), "Hardcoded Private Key"),
+    (re.compile(r"""\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{50,255})\b"""), "Hardcoded GitHub Token"),
+    (re.compile(r"""\bxox[baprs]-[A-Za-z0-9-]{20,200}\b"""), "Hardcoded Slack Token"),
 ]
+
+_SECRET_RULE_IDS = {
+    "Hardcoded Credential/Secret": "security.secret-pattern",
+    "Hardcoded AWS Access Key": "security.aws-key",
+    "Hardcoded Private Key": "security.private-key",
+    "Hardcoded GitHub Token": "security.github-token",
+    "Hardcoded Slack Token": "security.slack-token",
+}
 
 
 def synthetic_secret_fixture(finding: Finding, head_files: Dict[str, str]) -> bool:
     """Recognize known dummy assignments inside source literals, regardless of path."""
     if finding.title != "Hardcoded Credential/Secret":
+        return False
+    if get_language_for_path(finding.file_path) != "python":
         return False
     try:
         tree = ast.parse(head_files.get(finding.file_path, ""))
@@ -64,23 +78,17 @@ def synthetic_secret_fixture(finding: Finding, head_files: Dict[str, str]) -> bo
     )
 
 
-def analyze_symbol_security(symbol: ASTSymbolScope) -> List[Finding]:
-    """
-    Performs security taint and boundary threat analysis on a symbol scope.
-    """
+def _scan_symbol_secrets(symbol: ASTSymbolScope) -> List[Finding]:
     findings: List[Finding] = []
     code = symbol.code_snippet
-
-    # Check 1: Hardcoded Secrets
     for pattern, title in SECRET_PATTERNS:
         for match in pattern.finditer(code):
-            # Estimate line number from offset
             line_offset = code[: match.start()].count("\n")
             lineno = symbol.start_line + line_offset
             findings.append(
                 Finding(
                     id=f"SEC-{uuid.uuid4().hex[:8]}",
-                    rule_id="security.aws-key" if title == "Hardcoded AWS Access Key" else "security.secret-pattern",
+                    rule_id=_SECRET_RULE_IDS.get(title, "security.secret-pattern"),
                     evidence_source=EvidenceSource.STATIC_PATTERN,
                     category=FindingCategory.SECURITY,
                     severity=Severity.CRITICAL,
@@ -94,6 +102,21 @@ def analyze_symbol_security(symbol: ASTSymbolScope) -> List[Finding]:
                     proof_status=ProofStatus.STATIC_VERIFIED,
                 )
             )
+    return findings
+
+
+def analyze_symbol_security(symbol: ASTSymbolScope) -> List[Finding]:
+    """
+    Performs security taint and boundary threat analysis on a symbol scope.
+    """
+    findings: List[Finding] = _scan_symbol_secrets(symbol)
+    code = symbol.code_snippet
+
+    if symbol.language != "python":
+        findings.extend(
+            evaluate_declarative_rules_for_symbols([symbol], category=FindingCategory.SECURITY)
+        )
+        return findings
 
     try:
         tree = ast.parse(code)
@@ -181,10 +204,25 @@ def security_agent_node(state: PRReviewState) -> Dict[str, Any]:
     Returns candidate findings for parallel accumulation.
     """
     symbols = state.get("symbols", [])
+    index = state.get("quality_index")
+    units = index.units if index is not None else None
     candidate_findings: List[Finding] = []
+    non_python: List[ASTSymbolScope] = []
 
     for symbol in symbols:
-        findings = analyze_symbol_security(symbol)
-        candidate_findings.extend(findings)
+        if symbol.language == "python":
+            candidate_findings.extend(analyze_symbol_security(symbol))
+        else:
+            candidate_findings.extend(_scan_symbol_secrets(symbol))
+            non_python.append(symbol)
+
+    if non_python:
+        candidate_findings.extend(
+            evaluate_declarative_rules_for_symbols(
+                non_python,
+                category=FindingCategory.SECURITY,
+                units=units,
+            )
+        )
 
     return {"candidate_findings": candidate_findings}

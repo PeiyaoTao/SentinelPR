@@ -36,6 +36,26 @@ def is_docker_available() -> bool:
         return False
 
 
+def is_docker_image_present(image: str) -> bool:
+    """Check whether a local prepared Docker image exists without pulling from any registry."""
+    if not image or image.startswith("-"):
+        return False
+    docker_bin = shutil.which("docker")
+    if not docker_bin:
+        return False
+    try:
+        res = subprocess.run(
+            [docker_bin, "image", "inspect", image],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+            check=False,
+        )
+        return res.returncode == 0
+    except (subprocess.SubprocessError, OSError):
+        return False
+
+
 class ContainerRunner(Protocol):
     """Port for running untrusted code inside an isolated offline container."""
 
@@ -50,6 +70,7 @@ class ContainerRunner(Protocol):
         memory: str = "1g",
         cpus: str = "1",
         max_output_bytes: int = 1_000_000,
+        tmp_exec: bool = False,
     ) -> ContainerResult:
         ...
 
@@ -83,12 +104,14 @@ class DockerContainerRunner:
         memory: str = "1g",
         cpus: str = "1",
         max_output_bytes: int = 1_000_000,
+        tmp_exec: bool = False,
     ) -> ContainerResult:
         docker_bin = shutil.which("docker")
         if not docker_bin:
             return ContainerResult(returncode=125, stdout=b"", unavailable=True, error="Docker binary not installed")
 
         container_name = "sentinel-exec-" + uuid.uuid4().hex
+        tmpfs_opts = "rw,nosuid,nodev,exec,size=512m,mode=1777" if tmp_exec else "rw,nosuid,nodev,noexec,size=512m,mode=1777"
         docker_cmd = [
             docker_bin,
             "run",
@@ -105,7 +128,7 @@ class DockerContainerRunner:
             f"--memory={memory}",
             f"--cpus={cpus}",
             "--user=65534:65534",
-            "--tmpfs=/tmp:rw,nosuid,size=512m,mode=1777",
+            f"--tmpfs=/tmp:{tmpfs_opts}",
             "--log-driver=none",
         ]
         if entrypoint:
@@ -168,6 +191,7 @@ class FakeContainerRunner:
         memory: str = "1g",
         cpus: str = "1",
         max_output_bytes: int = 1_000_000,
+        tmp_exec: bool = False,
     ) -> ContainerResult:
         self.calls.append({
             "image": image,
@@ -178,6 +202,7 @@ class FakeContainerRunner:
             "memory": memory,
             "cpus": cpus,
             "max_output_bytes": max_output_bytes,
+            "tmp_exec": tmp_exec,
         })
         if self.handler is not None:
             return self.handler(

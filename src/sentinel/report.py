@@ -292,8 +292,9 @@ def _render_pr_markdown(report: ConsolidatedReport) -> str:
     if report.uninspected_files:
         lines.append("> [!WARNING]")
         lines.append(f"> **Incomplete Analysis**: {len(report.uninspected_files)} changed file(s) could not be inspected:")
-        for uf in report.uninspected_files:
-            lines.append(f"> - `{uf}`")
+        for uf in dict.fromkeys(report.uninspected_files):
+            reason = report.uninspected_reasons.get(uf)
+            lines.append(f"> - `{uf}`: {reason}" if reason else f"> - `{uf}`")
         lines.append("")
     if report.critic_limitations:
         lines.extend(["### Critic limitations", "", *(f"- {note}" for note in report.critic_limitations), ""])
@@ -311,7 +312,7 @@ def _render_repository_markdown(report: ConsolidatedReport) -> str:
         f"**Project:** `{inventory.root}`", "",
         f"**Outcome:** `{report.review_outcome.value}`", "",
         "## Scope and coverage", "",
-        f"- Python files statically analyzed: **{len(inventory.analyzed_files)}**",
+        f"- Source files statically analyzed: **{len(inventory.analyzed_files)}**",
         f"- Project context files read: **{len(inventory.context_files)}**",
         f"- Excluded inventory entries: **{len(inventory.excluded_files)}**",
         f"- Relevant files not inspected: **{len(inventory.uninspected_files)}**",
@@ -320,7 +321,7 @@ def _render_repository_markdown(report: ConsolidatedReport) -> str:
         "",
     ]
     if not inventory.analyzed_files:
-        lines += ["**Incomplete code review:** No Python files were available for analysis.", ""]
+        lines += ["**Incomplete code review:** No supported source files were available for analysis.", ""]
     if assessment.llm_summary:
         lines += ["## Model assessment (static context only; excludes executable validation)", "", assessment.llm_summary, ""]
     lines += ["## Strengths", ""]
@@ -540,6 +541,7 @@ def repository_consolidator_node(state: PRReviewState) -> dict[str, Any]:
         accepted_findings_count=len(findings),
         rejected_findings_count=len(candidates) - len(findings),
         uninspected_files=list(inventory.uninspected_files),
+        uninspected_reasons=dict(inventory.uninspected_files),
         repository_inventory=inventory,
         project_assessment=assessment,
     )

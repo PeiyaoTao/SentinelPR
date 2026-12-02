@@ -1,0 +1,9 @@
+# Hardened offline Rust check image.
+# Uses cargo --offline under --network=none; pre-vendor crate dependencies in derived images if needed.
+FROM rust:1.83-slim
+RUN rustup component add clippy && rm -rf /var/lib/apt/lists/*
+ENV CARGO_NET_OFFLINE=true \
+    CARGO_TARGET_DIR=/tmp/target \
+    HOME=/tmp
+WORKDIR /tmp
+USER 65534:65534

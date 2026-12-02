@@ -1,13 +1,24 @@
-"""Shared Python index. Resolution is conservative and never imports target modules."""
+"""Shared polyglot index. Resolution is conservative and never imports or executes target modules."""
 
 import ast
 from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import PurePosixPath
-from typing import Any
+import posixpath
+from typing import Any, Literal, Optional
 
+from sentinel.languages import (
+    ExtractedSymbol,
+    ParsedUnit,
+    get_adapter_by_name,
+    get_adapter_for_path,
+    is_supported_source_file,
+    strip_test_stem,
+)
 from sentinel.quality.models import SourceLocation
+
+_JS_TS_RESOLVE_EXTS = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
 
 
 def digest(value: str) -> str:
@@ -15,7 +26,7 @@ def digest(value: str) -> str:
 
 
 def scoped_nodes(node):
-    """Walk one lexical scope, excluding nested functions, classes and lambdas."""
+    """Walk one Python lexical scope, excluding nested functions, classes and lambdas."""
     yield node
     for child in ast.iter_child_nodes(node):
         if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
@@ -23,7 +34,7 @@ def scoped_nodes(node):
 
 
 def local_definition_names(node):
-    """Collect local definition bindings without entering nested scopes."""
+    """Collect local Python definition bindings without entering nested scopes."""
     for child in ast.iter_child_nodes(node):
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             yield child.name
@@ -32,7 +43,7 @@ def local_definition_names(node):
 
 
 def compute_cyclomatic_complexity(node: ast.AST, *, include_nested: bool = False) -> int:
-    """Calculate cyclomatic branch complexity for a lexical scope or subtree."""
+    """Calculate cyclomatic branch complexity for a Python lexical scope or subtree."""
     complexity = 1
     nodes = ast.walk(node) if include_nested else scoped_nodes(node)
     for item in nodes:
@@ -52,7 +63,10 @@ class Symbol:
     qualified_name: str
     module: str
     location: SourceLocation
-    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+    node: Any
+    kind: Literal["function", "class"] = "function"
+    language: str = "python"
+    extracted: Optional[ExtractedSymbol] = None
 
 
 @dataclass(frozen=True)
@@ -64,10 +78,12 @@ class Dependency:
 
 class RepositoryIndex:
     def __init__(self, files: dict[str, str]):
-        self.files = {p: text for p, text in sorted(files.items()) if p.endswith(".py")}
+        self.files = {p: text for p, text in sorted(files.items()) if is_supported_source_file(p)}
         self.hashes = {p: digest(text) for p, text in self.files.items()}
         self.snapshot_id = digest(json.dumps(self.hashes, sort_keys=True))
-        self.trees = {}
+        self.units: dict[str, ParsedUnit] = {}
+        self.languages: dict[str, str] = {}
+        self.trees: dict[str, ast.Module] = {}
         self.symbols: dict[str, Symbol] = {}
         self.modules: dict[str, str] = {}
         self.module_names: dict[str, str] = {}
@@ -76,30 +92,46 @@ class RepositoryIndex:
         self.calls: dict[str, set[str]] = {}
         self.unresolved_calls = 0
         self.errors: dict[str, str] = {}
-        self.limitations = []
-        ambiguous = set()
+        self.limitations: list[str] = []
+        self._extracted_by_path: dict[str, list[ExtractedSymbol]] = {}
+        ambiguous: set[str] = set()
+
         for path, text in self.files.items():
-            try:
-                self.trees[path] = ast.parse(text, filename=path)
-            except (SyntaxError, ValueError) as error:
-                self.errors[path] = str(error)
+            adapter = get_adapter_for_path(path)
+            if adapter is None:
                 continue
+            unit = adapter.parse(path, text)
+            if unit.has_syntax_error or unit.tree is None:
+                self.errors[path] = unit.error_message or "SyntaxError"
+                continue
+            self.units[path] = unit
+            self.languages[path] = unit.language
             parts = list(PurePosixPath(path).with_suffix("").parts)
             if len(parts) > 1 and parts[0] == "src":
                 parts.pop(0)
-            if parts[-1] == "__init__":
+            if parts and parts[-1] == "__init__":
                 parts.pop()
             module = ".".join(parts)
             self.module_names[path] = module
             if module in self.modules:
                 ambiguous.add(module)
             self.modules[module] = path
-            self._index_symbols(path, module, self.trees[path])
+
+            if unit.language == "python":
+                self.trees[path] = unit.tree
+                self._index_symbols(path, module, unit.tree)
+            else:
+                self._index_polyglot_symbols(path, module, adapter, unit)
+
         for name in ambiguous:
             del self.modules[name]
             self.limitations.append(f"Ambiguous module name {name!r}; imports to it were not resolved.")
+
         for path, tree in self.trees.items():
             self._index_imports(path, tree)
+        for path, unit in self.units.items():
+            if unit.language != "python":
+                self._index_polyglot_imports(path, unit)
         self._index_calls()
 
     def _index_symbols(self, path, module, tree):
@@ -110,12 +142,39 @@ class RepositoryIndex:
                     sid = f"{path}::{qualified}@{child.lineno}"
                     start = min([child.lineno, *(d.lineno for d in child.decorator_list)])
                     assert child.end_lineno is not None
-                    self.symbols[sid] = Symbol(sid, child.name, qualified, module,
-                        SourceLocation(file_path=path, start_line=start, end_line=child.end_lineno), child)
+                    kind: Literal["function", "class"] = "class" if isinstance(child, ast.ClassDef) else "function"
+                    self.symbols[sid] = Symbol(
+                        sid,
+                        child.name,
+                        qualified,
+                        module,
+                        SourceLocation(file_path=path, start_line=start, end_line=child.end_lineno),
+                        child,
+                        kind=kind,
+                        language="python",
+                    )
                     visit(child, (*parents, child.name))
                 else:
                     visit(child, parents)
+
         visit(tree)
+
+    def _index_polyglot_symbols(self, path: str, module: str, adapter, unit: ParsedUnit) -> None:
+        extracted = adapter.extract_index_symbols(unit)
+        self._extracted_by_path[path] = extracted
+        for sym in extracted:
+            sid = f"{path}::{sym.qualified_name}@{sym.start_line}"
+            self.symbols[sid] = Symbol(
+                id=sid,
+                name=sym.name,
+                qualified_name=sym.qualified_name,
+                module=module,
+                location=SourceLocation(file_path=path, start_line=sym.start_line, end_line=sym.end_line),
+                node=sym.syntax_node,
+                kind=sym.kind,
+                language=unit.language,
+                extracted=sym,
+            )
 
     def _index_imports(self, path, tree):
         bindings: dict[str, str] = {}
@@ -136,7 +195,7 @@ class RepositoryIndex:
                     if node.level > len(parents):
                         self.limitations.append(f"Unresolved relative import at {path}:{node.lineno}.")
                         continue
-                    prefix = parents[:len(parents) - node.level + 1]
+                    prefix = parents[: len(parents) - node.level + 1]
                     base = ".".join([*prefix, *([base] if base else [])])
                 imported.append(base)
                 for alias in node.names:
@@ -147,8 +206,13 @@ class RepositoryIndex:
             for name in dict.fromkeys(imported):
                 target = self.modules.get(name)
                 if target and target != path:
-                    self.dependencies.append(Dependency(path, target,
-                        SourceLocation(file_path=path, start_line=node.lineno, end_line=node.end_lineno)))
+                    self.dependencies.append(
+                        Dependency(
+                            path,
+                            target,
+                            SourceLocation(file_path=path, start_line=node.lineno, end_line=node.end_lineno),
+                        )
+                    )
         # Rebound module names cannot be treated as their original import binding.
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -158,6 +222,102 @@ class RepositoryIndex:
                 for child in scoped_nodes(node):
                     if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
                         bindings.pop(child.id, None)
+
+    def _resolve_relative_path(self, source_path: str, spec: str, extensions: tuple[str, ...]) -> Optional[str]:
+        parent = PurePosixPath(source_path).parent.as_posix()
+        joined = spec if parent in {"", "."} else f"{parent}/{spec}"
+        normalized = posixpath.normpath(joined)
+        if normalized.startswith("../") or normalized == "..":
+            return None
+        candidates = [normalized]
+        for ext in extensions:
+            candidates.append(f"{normalized}{ext}")
+            candidates.append(f"{normalized}/index{ext}")
+        # Also resolve TS ESM `.js` import specifiers to `.ts`/`.tsx` files.
+        stem = posixpath.splitext(normalized)[0]
+        if stem != normalized:
+            for ext in extensions:
+                candidates.append(f"{stem}{ext}")
+        for candidate in candidates:
+            if candidate in self.files and candidate != source_path:
+                return candidate
+        return None
+
+    def _index_polyglot_imports(self, path: str, unit: ParsedUnit) -> None:
+        self.bindings[path] = {}
+        adapter = get_adapter_by_name(unit.language)
+        imports = adapter.extract_imports(unit)
+        seen_targets: set[str] = set()
+        for imp in imports:
+            spec = imp.raw_specifier.strip()
+            if not spec:
+                continue
+            resolved_targets: list[str] = []
+            if unit.language in {"javascript", "typescript", "tsx"}:
+                if spec.startswith("."):
+                    target = self._resolve_relative_path(path, spec, _JS_TS_RESOLVE_EXTS)
+                    if target:
+                        resolved_targets.append(target)
+                else:
+                    dotted = spec.replace("/", ".")
+                    target = self.modules.get(dotted)
+                    if target and target != path:
+                        resolved_targets.append(target)
+            elif unit.language == "ruby":
+                if spec.startswith(".") or "/" in spec:
+                    target = self._resolve_relative_path(path, spec, (".rb",))
+                    if target:
+                        resolved_targets.append(target)
+                else:
+                    target = self.modules.get(spec.replace("/", "."))
+                    if target and target != path:
+                        resolved_targets.append(target)
+            elif unit.language in {"c", "cpp"}:
+                target = self._resolve_relative_path(path, spec, ())
+                if target is None and spec in self.files:
+                    target = spec
+                if target and target != path:
+                    resolved_targets.append(target)
+            elif unit.language == "go":
+                # Conservative directory-suffix match for intra-repo Go packages.
+                suffix = spec.strip("/")
+                matching_dirs: dict[str, list[str]] = {}
+                for cand_path in self.files:
+                    if cand_path == path or not cand_path.endswith(".go"):
+                        continue
+                    cand_dir = PurePosixPath(cand_path).parent.as_posix()
+                    if cand_dir == suffix or cand_dir.endswith(f"/{suffix}") or suffix.endswith(f"/{cand_dir}"):
+                        matching_dirs.setdefault(cand_dir, []).append(cand_path)
+                if len(matching_dirs) == 1:
+                    resolved_targets.extend(next(iter(matching_dirs.values())))
+            else:
+                # Java, Rust, C#, PHP conservative module/suffix matching.
+                normalized = spec.replace("::", ".").replace("\\", ".").replace("/", ".").strip(".")
+                if normalized.startswith("crate."):
+                    normalized = normalized[len("crate.") :]
+                for cand_mod in (normalized, normalized.rpartition(".")[0]):
+                    if not cand_mod:
+                        continue
+                    target = self.modules.get(cand_mod)
+                    if target and target != path:
+                        resolved_targets.append(target)
+                        break
+                    matches = [p for m, p in self.modules.items() if (m == cand_mod or m.endswith(f".{cand_mod}")) and p != path]
+                    if len(matches) == 1:
+                        resolved_targets.append(matches[0])
+                        break
+
+            for target in resolved_targets:
+                if target in seen_targets or target == path:
+                    continue
+                seen_targets.add(target)
+                self.dependencies.append(
+                    Dependency(
+                        path,
+                        target,
+                        SourceLocation(file_path=path, start_line=imp.start_line, end_line=imp.end_line),
+                    )
+                )
 
     def call_name(self, path, node: ast.Call, symbol: Symbol) -> str | None:
         parts: list[str] = []
@@ -180,26 +340,70 @@ class RepositoryIndex:
         return ".".join([binding or parts[0], *parts[1:]])
 
     def _index_calls(self):
-        targets: dict[str, list[str]] = {}
+        py_targets: dict[str, list[str]] = {}
+        poly_by_file_and_name: dict[tuple[str, str], list[str]] = {}
+        poly_by_lang_and_name: dict[tuple[str, str], list[str]] = {}
+
         for symbol in self.symbols.values():
-            if isinstance(symbol.node, (ast.FunctionDef, ast.AsyncFunctionDef)) and "." not in symbol.qualified_name:
-                targets.setdefault(f"{symbol.module}.{symbol.name}", []).append(symbol.id)
+            if symbol.kind != "function":
+                continue
+            if symbol.language == "python":
+                if "." not in symbol.qualified_name:
+                    py_targets.setdefault(f"{symbol.module}.{symbol.name}", []).append(symbol.id)
+            else:
+                poly_by_file_and_name.setdefault((symbol.location.file_path, symbol.name), []).append(symbol.id)
+                poly_by_lang_and_name.setdefault((symbol.language, symbol.name), []).append(symbol.id)
+                poly_by_lang_and_name.setdefault((symbol.language, symbol.qualified_name), []).append(symbol.id)
+
         for symbol in self.functions():
             self.calls[symbol.id] = set()
-            for node in scoped_nodes(symbol.node):
-                if not isinstance(node, ast.Call):
+            if symbol.language == "python":
+                for node in scoped_nodes(symbol.node):
+                    if not isinstance(node, ast.Call):
+                        continue
+                    name = self.call_name(symbol.location.file_path, node, symbol)
+                    candidates = py_targets.get(name, []) if name is not None else []
+                    if not candidates and name and "." not in name:
+                        candidates = py_targets.get(f"{symbol.module}.{name}", [])
+                    if len(candidates) == 1:
+                        self.calls[symbol.id].add(candidates[0])
+                    else:
+                        self.unresolved_calls += 1
+
+        # Index conservative call edges for non-Python files.
+        sym_by_key = {
+            (s.location.file_path, s.qualified_name): s.id
+            for s in self.functions()
+            if s.language != "python"
+        }
+        for path, unit in self.units.items():
+            if unit.language == "python":
+                continue
+            adapter = get_adapter_by_name(unit.language)
+            dep_paths = self.get_module_dependencies(path)
+            calls = adapter.extract_calls(unit, self._extracted_by_path.get(path, []))
+            for call in calls:
+                caller_id = sym_by_key.get((path, call.caller_qualified_name))
+                if caller_id is None:
                     continue
-                name = self.call_name(symbol.location.file_path, node, symbol)
-                candidates = targets.get(name, []) if name is not None else []
-                if not candidates and name and "." not in name:
-                    candidates = targets.get(f"{symbol.module}.{name}", [])
+                leaf = call.callee_name.replace("::", ".").split(".")[-1]
+                candidates = poly_by_file_and_name.get((path, leaf), [])
+                if not candidates:
+                    dep_matches = [
+                        sid
+                        for dep in dep_paths
+                        for sid in poly_by_file_and_name.get((dep, leaf), [])
+                    ]
+                    candidates = dep_matches
+                if not candidates:
+                    candidates = poly_by_lang_and_name.get((unit.language, leaf), [])
                 if len(candidates) == 1:
-                    self.calls[symbol.id].add(candidates[0])
+                    self.calls[caller_id].add(candidates[0])
                 else:
                     self.unresolved_calls += 1
 
-    def functions(self):
-        return [s for s in self.symbols.values() if isinstance(s.node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    def functions(self) -> list[Symbol]:
+        return [s for s in self.symbols.values() if s.kind == "function"]
 
     def get_symbol(self, symbol_id: str) -> Symbol:
         return self.symbols[symbol_id]
@@ -217,6 +421,7 @@ class RepositoryIndex:
 
     def get_related_tests(self, symbol_id: str) -> list[str]:
         from sentinel.repository import is_test_file
+
         path = self.get_symbol(symbol_id).location.file_path
         return sorted({edge.source for edge in self.dependencies if edge.target == path and is_test_file(edge.source)})
 
@@ -224,7 +429,7 @@ class RepositoryIndex:
         lines = self.files[path].splitlines()
         if not 1 <= start_line <= end_line <= len(lines):
             raise ValueError(f"Source range out of bounds: {path}:{start_line}-{end_line}")
-        return "\n".join(lines[start_line - 1:end_line])
+        return "\n".join(lines[start_line - 1 : end_line])
 
     def pack_excerpts(
         self,
@@ -276,7 +481,7 @@ class RepositoryIndex:
                 "file_path": path,
                 "start_line": cur_start,
                 "end_line": cur_end,
-                "source": "\n".join(lines[cur_start - 1:cur_end]),
+                "source": "\n".join(lines[cur_start - 1 : cur_end]),
             }
             candidate_payload = {**base, excerpts_key: [*excerpts, excerpt]} if envelope is not None else [*excerpts, excerpt]
             while len(json.dumps(candidate_payload)) > budget_chars:
@@ -289,7 +494,7 @@ class RepositoryIndex:
                 excerpt.update(
                     start_line=cur_start,
                     end_line=cur_end,
-                    source="\n".join(lines[cur_start - 1:cur_end]),
+                    source="\n".join(lines[cur_start - 1 : cur_end]),
                 )
                 candidate_payload = {**base, excerpts_key: [*excerpts, excerpt]} if envelope is not None else [*excerpts, excerpt]
             if len(json.dumps(candidate_payload)) <= budget_chars:
@@ -314,7 +519,8 @@ class RepositoryIndex:
             action = getattr(req, "action", req.get("action") if isinstance(req, dict) else "")
             target = getattr(req, "target", req.get("target") if isinstance(req, dict) else "")
             matches = [
-                s for s in self.symbols.values()
+                s
+                for s in self.symbols.values()
                 if s.name == target or s.qualified_name == target or s.id == target or s.location.file_path == target
             ]
             candidate_ranges: list[tuple[str, int, int]] = []
@@ -354,17 +560,11 @@ class RepositoryIndex:
 
     @staticmethod
     def _test_file_neighbors(candidates: set[str]) -> dict[str, set[str]]:
-        """Group test files (`test_*.py`, `*_test.py`) with matching source modules."""
+        """Group polyglot test files with matching source modules by normalized stem."""
         stems: dict[str, list[str]] = {}
         neighbors: dict[str, set[str]] = {p: set() for p in candidates}
         for path in sorted(candidates):
-            stem = PurePosixPath(path).stem
-            if stem.startswith("test_"):
-                stems.setdefault(stem[len("test_"):], []).append(path)
-            elif stem.endswith("_test"):
-                stems.setdefault(stem[:-len("_test")], []).append(path)
-            else:
-                stems.setdefault(stem, []).append(path)
+            stems.setdefault(strip_test_stem(path), []).append(path)
         for group in stems.values():
             if len(group) > 1:
                 for p in group:
@@ -372,7 +572,7 @@ class RepositoryIndex:
         return neighbors
 
     def _file_adjacency(self, candidates: set[str]) -> dict[str, set[str]]:
-        """Build undirected dependency/call/test adjacency over candidate Python paths."""
+        """Build undirected dependency/call/test adjacency over candidate source paths."""
         adj = self._test_file_neighbors(candidates)
         for edge in self.dependencies:
             if edge.source in candidates and edge.target in candidates and edge.source != edge.target:
@@ -394,8 +594,8 @@ class RepositoryIndex:
         return adj
 
     def build_semantic_bundles(self, file_paths: list[str], *, max_bundle_files: int = 4) -> list[list[str]]:
-        """Cluster coupled Python files into bounded semantic review units."""
-        ordered = list(dict.fromkeys(p for p in file_paths if p.endswith(".py")))
+        """Cluster coupled source files into bounded semantic review units."""
+        ordered = list(dict.fromkeys(p for p in file_paths if is_supported_source_file(p)))
         if not ordered:
             return []
         limit = max(1, max_bundle_files)
@@ -425,7 +625,7 @@ class RepositoryIndex:
 
     def expand_delta_scope(self, delta_files: list[str], candidate_files: list[str]) -> list[str]:
         """Expand synchronize-delta files by 1-hop importer/caller neighbors within PR candidates."""
-        candidates = list(dict.fromkeys(p for p in candidate_files if p.endswith(".py")))
+        candidates = list(dict.fromkeys(p for p in candidate_files if is_supported_source_file(p)))
         candidate_set = set(candidates)
         delta_set = {p for p in delta_files if p in candidate_set}
         if not delta_set:

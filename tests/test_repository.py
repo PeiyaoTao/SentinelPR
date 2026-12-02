@@ -81,21 +81,21 @@ def test_no_repository_or_diff_needed_and_advice_does_not_block(tmp_path):
 def test_unsupported_and_invalid_source_are_disclosed(tmp_path):
     write(tmp_path, "ok.py", "value = 1\n")
     write(tmp_path, "broken.py", "def invalid(\n")
-    write(tmp_path, "ui.ts", "export const n = 1;\n")
+    write(tmp_path, "ui.vue", "<template><div>1</div></template>\n")
     report = review_repository(tmp_path)["consolidated_report"]
     assert report.review_outcome == ReviewOutcome.INCOMPLETE_REVIEW
-    assert set(report.uninspected_files) == {"broken.py", "ui.ts"}
+    assert set(report.uninspected_files) == {"broken.py", "ui.vue"}
     assert report.repository_inventory.analyzed_files == ["ok.py"]
     assert "SyntaxError" in report.summary_markdown
 
 
 def test_blocking_findings_do_not_hide_incomplete_coverage(tmp_path):
     write(tmp_path, "core.py", "api_key = 'abcdefghijklmnop1234'\n")
-    write(tmp_path, "ui.ts", "export const n = 1;\n")
+    write(tmp_path, "ui.vue", "<template><div>1</div></template>\n")
     report = review_repository(tmp_path)["consolidated_report"]
     assert report.review_outcome == ReviewOutcome.CHANGES_REQUIRED
-    assert report.uninspected_files == ["ui.ts"]
-    assert "ui.ts" in report.summary_markdown
+    assert report.uninspected_files == ["ui.vue"]
+    assert "ui.vue" in report.summary_markdown
 
 
 @pytest.mark.parametrize("setting,value,reason", [
@@ -115,7 +115,7 @@ def test_empty_or_documentation_only_directory_is_incomplete(tmp_path):
     write(tmp_path, "README.md", "# Documentation only\n")
     report = review_repository(tmp_path)["consolidated_report"]
     assert report.review_outcome == ReviewOutcome.INCOMPLETE_REVIEW
-    assert "No Python files" in report.summary_markdown
+    assert "No supported source files" in report.summary_markdown
 
 
 def test_secrets_and_dependency_directories_are_not_read(tmp_path):

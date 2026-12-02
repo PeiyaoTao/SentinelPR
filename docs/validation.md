@@ -2,7 +2,7 @@
 
 [Back to README](../README.md) · [Outcome meanings](reports.md) · [GitHub execution](github-actions.md)
 
-Repository review is static by default. `--checks` explicitly runs validation tools and attaches their results to the final report. Locally it requires `--repo`; the GitHub PR entry point runs checks against the full immutable head snapshot.
+Repository review is static by default. `--checks` explicitly runs validation tools and attaches their results to the final report. Locally it requires `--repo`; the GitHub PR entry point runs checks against the full immutable head snapshot. Use `--toolchain auto|python|node|go|rust|java|ruby|php|csharp|cpp` to select or override the ecosystem adapter (`auto` inspects `pyproject.toml`, `go.mod`, `Cargo.toml`, `pom.xml`/`build.gradle`, `*.csproj`/`*.sln`, `Gemfile`, `composer.json`, `package.json`, and `CMakeLists.txt`/`conan.lock`/`vcpkg.json`/`Makefile`).
 
 ## Prepare and run
 
@@ -11,24 +11,40 @@ For this SentinelPR checkout, with Docker running:
 ```sh
 python -m pip install -e ".[dev,checks]"
 docker build -f Dockerfile.checks -t sentinel-checks:local .
+docker build -f Dockerfile.checks.node -t sentinel-checks-node:local .
+docker build -f Dockerfile.checks.go -t sentinel-checks-go:local .
+docker build -f Dockerfile.checks.rust -t sentinel-checks-rust:local .
+docker build -f Dockerfile.checks.java -t sentinel-checks-java:local .
+docker build -f Dockerfile.checks.ruby -t sentinel-checks-ruby:local .
+docker build -f Dockerfile.checks.php -t sentinel-checks-php:local .
+docker build -f Dockerfile.checks.csharp -t sentinel-checks-csharp:local .
+docker build -f Dockerfile.checks.cpp -t sentinel-checks-cpp:local .
 python -m sentinel.cli --repo . --provider heuristics --checks all --markdown review.md --sarif review.sarif
 ```
 
-The maintained [Dockerfile.checks](../Dockerfile.checks) prepares this project's pinned dependencies. Another target needs a trusted image containing its runtime, test, build, and validation dependencies. Supply that image with `--check-image YOUR_IMAGE`; the runner does not install missing packages while executing the target.
+The repository ships 9 hardened offline images ([Dockerfile.checks](../Dockerfile.checks), [Dockerfile.checks.node](../Dockerfile.checks.node), [Dockerfile.checks.go](../Dockerfile.checks.go), [Dockerfile.checks.rust](../Dockerfile.checks.rust), [Dockerfile.checks.java](../Dockerfile.checks.java), [Dockerfile.checks.ruby](../Dockerfile.checks.ruby), [Dockerfile.checks.php](../Dockerfile.checks.php), [Dockerfile.checks.csharp](../Dockerfile.checks.csharp), and [Dockerfile.checks.cpp](../Dockerfile.checks.cpp)) covering all 12 registered languages for both offline checks and isolated dynamic reproduction sandboxes (`execute_test_script`). Supply custom tags with `--check-image YOUR_IMAGE`; the runner never installs packages or runs `postinstall` hooks while executing the target.
 
 ```sh
 python -m sentinel.cli --repo . --provider heuristics --checks dependencies,secrets
 python -m sentinel.cli --repo . --provider heuristics --checks lint,types,tests,build --check-timeout 300
+python -m sentinel.cli --repo /path/to/ts-app --toolchain node --checks lint,types,tests
+python -m sentinel.cli --repo /path/to/go-mod --toolchain go --checks lint,types,tests,build
+python -m sentinel.cli --repo /path/to/rust-crate --toolchain rust --checks lint,types,tests,build
+python -m sentinel.cli --repo /path/to/maven-app --toolchain java --checks types,tests,build
+python -m sentinel.cli --repo /path/to/ruby-app --toolchain ruby --checks lint,types,tests
+python -m sentinel.cli --repo /path/to/php-app --toolchain php --checks lint,tests
+python -m sentinel.cli --repo /path/to/dotnet-app --toolchain csharp --checks lint,types,tests,build
+python -m sentinel.cli --repo /path/to/cpp-app --toolchain cpp --checks lint,types,tests,build
 ```
 
-| Check | What runs | Scope |
-| --- | --- | --- |
-| `lint` | Ruff | Target configuration; this repository enables correctness rules |
-| `types` | mypy | Target configuration; this repository checks bodies of untyped functions too |
-| `tests` | pytest | Actual collected suite; no coverage measurement is requested |
-| `build` | `python -m build --no-isolation` | Builds an sdist and wheel with already-prepared dependencies |
-| `dependencies` | pip-audit | Known vulnerabilities in supplied exact pins; queries an online service |
-| `secrets` | Local patterns | Selected credential formats in the current snapshot, with values withheld |
+| Check | Python (`python`) | Node / TS (`node`) | Go (`go`) | Rust (`rust`) | Java (`java`) | Ruby (`ruby`) | PHP (`php`) | C# (`csharp`) | C / C++ (`cpp`) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `lint` | Ruff | ESLint (`--format json`) | `go vet ./...` | `cargo clippy --offline` | `mvn -B -o test-compile` | `ruby -wc` | `php -l` | `dotnet build --source /opt/nuget` | `cppcheck` |
+| `types` | mypy | `tsc --noEmit` | `go build ./...` | `cargo check --offline` | `mvn -B -o test-compile` | `ruby -c` | `php -l` | `dotnet build --source /opt/nuget` | `clang/clang++ -fsyntax-only` |
+| `tests` | pytest | `npm test` (`CI=true`) | `go test -count=1 ./...` | `cargo test --offline` | `mvn -B -o test` | `ruby -Ilib:test:spec` | `phpunit` / standalone assertions | `dotnet test --source /opt/nuget` | `ctest` / `make test` |
+| `build` | `python -m build --no-isolation` | `tsc --noEmit` | `go build ./...` | `cargo build --offline` | `mvn -B -o package -DskipTests` | `ruby -c` | `php -l` | `dotnet build --source /opt/nuget` | `cmake --build` / `make` |
+| `dependencies` | `pip-audit` | Static `package-lock.json` → OSV | Static `go.sum` → OSV | Static `Cargo.lock` → OSV | Static `pom.xml` → OSV | Static `Gemfile.lock` → OSV | Static `composer.lock` → OSV | Static `packages.lock.json` → OSV | Static `conan.lock` / `vcpkg.json` → OSV |
+| `secrets` | Universal | Universal | Universal | Universal | Universal | Universal | Universal | Universal | Universal |
 
 ## Execution boundaries
 
@@ -65,7 +81,8 @@ Secret scanning also needs no Docker or network. It recognizes private-key heade
 | Check timed out | Investigate the workload, then adjust `--check-timeout` if appropriate |
 | Dependency scan incomplete | Check exact-pin syntax, pin completeness, and network access |
 | Source omitted from snapshot | Resolve read/link/budget limitations before treating passing tools as a complete run |
+| Unsupported ecosystem / build system / missing third-party libraries | Check the reported `incomplete` reason (e.g. `Meson`/`Bazel`/`Swift` or missing headers/gems/crates); derive a project-specific image from the base Dockerfile and pass `--check-image` |
 
-A test assertion failure or build failure is a failed check. Collection errors, missing environments, and incomplete execution do not establish a code defect. See [reports](reports.md) for how tool status affects the final outcome.
+A test assertion failure or build failure is a failed check. Collection errors, missing environments, and incomplete execution do not establish a code defect. Unsupported programming languages modified in a PR are explicitly listed under **Incomplete Analysis** (`INCOMPLETE_REVIEW`) with their file extensions rather than silently skipped. See [reports](reports.md) for how tool status affects the final outcome.
 
 PR reproduction tests run through the [sandbox harness](../src/sentinel/harness/sandbox.py) backed by the unified hardened [container runner](../src/sentinel/container.py). It streams the minimal reproduction script over standard input (`tar` without host mounts) into a `--network=none`, `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges` container and defaults to `sentinel-checks:local` (configurable via `SENTINEL_SANDBOX_IMAGE` or `SentinelConfig.sandbox_image`). It does not install `pytest` at runtime, so reproduction fails setup if the selected image lacks `pytest`. Repository review never invokes this reproduction stage.

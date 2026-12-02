@@ -79,6 +79,22 @@ def architecture(index: RepositoryIndex, config):
 def redundancy(index: RepositoryIndex, config):
     findings, groups = [], defaultdict(list)
     for symbol in _functions(index, config):
+        if symbol.language != "python":
+            ext = symbol.extracted
+            if ext is None:
+                continue
+            if ext.statement_count >= config.quality_duplicate_min_statements and ext.canonical_body:
+                groups[f"{symbol.language}|{ext.canonical_body}"].append(symbol)
+            for u_start, u_end, term_type, digest_src in ext.unreachable_locations:
+                findings.append(_finding(index, "redundancy.unreachable", "redundancy",
+                    "Unreachable statements after unconditional control transfer",
+                    f"Statements after {term_type} in this block cannot execute.",
+                    "Remove the unreachable code or correct the misplaced control transfer.",
+                    f"{symbol.location.file_path}::{symbol.qualified_name}:{digest_src}",
+                    [SourceLocation(file_path=symbol.location.file_path, start_line=u_start, end_line=u_end)],
+                    priority="low"))
+            continue
+
         node = symbol.node
         body = [n for n in node.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str))]
         count = sum(isinstance(n, ast.stmt) for statement in body for n in scoped_nodes(statement))
@@ -125,8 +141,14 @@ def _nesting(node, depth=0):
 def readability(index: RepositoryIndex, config):
     findings = []
     for symbol in _functions(index, config):
-        length = symbol.node.end_lineno - symbol.node.lineno + 1
-        depth = _nesting(symbol.node)
+        if symbol.language == "python":
+            length = symbol.node.end_lineno - symbol.node.lineno + 1
+            depth = _nesting(symbol.node)
+        elif symbol.extracted is not None:
+            length = symbol.extracted.body_end_line - symbol.extracted.body_start_line + 1
+            depth = symbol.extracted.max_nesting_depth
+        else:
+            continue
         subject = f"{symbol.location.file_path}::{symbol.qualified_name}"
         if length > config.quality_max_function_lines:
             findings.append(_finding(index, "readability.long-function", "readability",
@@ -146,7 +168,12 @@ def readability(index: RepositoryIndex, config):
 def maintainability(index: RepositoryIndex, config):
     findings = []
     for symbol in _functions(index, config):
-        complexity = compute_cyclomatic_complexity(symbol.node)
+        if symbol.language == "python":
+            complexity = compute_cyclomatic_complexity(symbol.node)
+        elif symbol.extracted is not None:
+            complexity = symbol.extracted.cyclomatic_complexity
+        else:
+            continue
         if complexity > config.quality_max_complexity:
             related = index.get_related_tests(symbol.id)
             findings.append(_finding(index, "maintainability.branch-complexity", "maintainability",
@@ -160,6 +187,8 @@ def maintainability(index: RepositoryIndex, config):
 def performance(index: RepositoryIndex, config):
     findings = []
     for symbol in _functions(index, config):
+        if symbol.language != "python":
+            continue
         path = symbol.location.file_path
         seen = set()
         for loop in scoped_nodes(symbol.node):
@@ -192,6 +221,8 @@ def performance(index: RepositoryIndex, config):
 def security(index: RepositoryIndex, config):
     findings = []
     for symbol in _functions(index, config):
+        if symbol.language != "python":
+            continue
         path = symbol.location.file_path
         args = symbol.node.args
         parameters = {a.arg for a in (*args.posonlyargs, *args.args, *args.kwonlyargs)}

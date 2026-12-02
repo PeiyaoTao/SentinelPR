@@ -77,3 +77,35 @@ def test_repair_exhaustion_stays_execution_failed():
 
     assert len(runner.calls) == 2  # 1 initial + 1 repair attempt
     assert finding.proof_status == ProofStatus.EXECUTION_FAILED
+
+
+def test_polyglot_llm_synthesis_and_treesitter_validation_go():
+    cfg = SentinelConfig(provider="ollama", max_test_repair_attempts=1)
+    go_script = 'package repro\nimport "testing"\nfunc TestBug(t *testing.T) { t.Fatal("bug") }\n'
+    transport = ReplayTransport([_wrap(go_script, "Reproduce Go bug")])
+    runner = FakeContainerRunner(
+        lambda **kw: ContainerResult(returncode=1, stdout=b"--- FAIL: TestBug (0.00s)\nFAIL\n")
+    )
+    finding = Finding(
+        id="LOGIC-GO-SYN",
+        category=FindingCategory.LOGIC,
+        severity=Severity.HIGH,
+        file_path="pkg/calc.go",
+        start_line=1,
+        end_line=3,
+        title="Integer Overflow",
+        explanation="Overflow on sum.",
+    )
+    state = {
+        "candidate_findings": [finding],
+        "head_files": {"pkg/calc.go": "package calc\nfunc Sum(a, b int) int { return a + b }\n"},
+        "sandbox_runner": runner,
+    }
+    with review_runtime(cfg, transport=transport):
+        out = test_synthesizer_mod.test_synthesis_node(state)
+
+    assert len(transport.requests) == 1
+    assert runner.calls[0]["image"] == "sentinel-checks-go:local"
+    assert finding.proof_status == ProofStatus.REPRODUCED_DYNAMICALLY
+    assert finding.evidence_source == EvidenceSource.DYNAMIC_SANDBOX
+    assert out["repro_tests"][finding.id] == go_script

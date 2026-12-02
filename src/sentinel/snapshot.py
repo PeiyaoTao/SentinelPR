@@ -44,12 +44,12 @@ def is_link(path: Path) -> bool:
 
 def is_test_file(path: str) -> bool:
     """Canonical test-file classifier used across repository indexing and PR risk analysis."""
-    norm = path.replace("\\", "/").lower()
-    parts = norm.split("/")
-    filename = parts[-1]
-    in_test_dir = any(p in {"tests", "test", "__tests__"} for p in parts[:-1])
-    is_test_filename = filename.startswith("test_") or filename.endswith("_test.py") or filename == "test.py"
-    return in_test_dir or is_test_filename
+    from sentinel.languages.registry import is_polyglot_test_file
+
+    norm = path.replace("\\", "/")
+    parts = norm.lower().split("/")
+    in_test_dir = any(p in {"tests", "test", "__tests__", "spec"} for p in parts[:-1])
+    return in_test_dir or is_polyglot_test_file(norm)
 
 
 def list_working_tree_files(root: Path, *, require_git_if_marker: bool = True) -> tuple[list[str], list[str]]:

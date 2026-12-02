@@ -25,11 +25,12 @@ T = TypeVar("T", bound=BaseModel)
 
 @lru_cache(maxsize=1)
 def reviewer_implementation_hash() -> str:
-    """Process-cached digest of all SentinelPR reviewer Python source files."""
+    """Process-cached digest of all SentinelPR reviewer Python and Tree-sitter query files."""
     root = Path(__file__).parent
+    source_files = sorted([*root.rglob("*.py"), *root.rglob("*.scm")])
     implementation = [
         (p.relative_to(root).as_posix(), p.read_text(encoding="utf-8"))
-        for p in sorted(root.rglob("*.py"))
+        for p in source_files
     ]
     return hashlib.sha256(json.dumps(implementation, sort_keys=True).encode()).hexdigest()
 

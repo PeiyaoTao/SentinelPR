@@ -142,3 +142,38 @@ def test_syntax_fallback_keeps_secret_location():
     assert (scope.start_line, scope.end_line) == (1, 3)
     finding, = analyze_symbol_security(scope)
     assert finding.start_line == 3
+
+
+def test_unsupported_language_diff_reports_incomplete_with_reason_while_docs_stay_clean():
+    from sentinel.graph import review_pr
+    from sentinel.state import ReviewOutcome
+
+    kt_diff = (
+        "diff --git a/src/App.kt b/src/App.kt\n"
+        "--- a/src/App.kt\n"
+        "+++ b/src/App.kt\n"
+        "@@ -1,2 +1,3 @@\n"
+        " fun main() {\n"
+        "+    println(\"hello\")\n"
+        " }\n"
+    )
+    kt_state = review_pr(kt_diff, {"src/App.kt": "fun main() {\n}\n"}, {"src/App.kt": "fun main() {\n    println(\"hello\")\n}\n"})
+    kt_report = kt_state["consolidated_report"]
+    assert kt_report.review_outcome == ReviewOutcome.INCOMPLETE_REVIEW
+    assert kt_report.uninspected_files == ["src/App.kt"]
+    assert "unsupported language (.kt)" in kt_report.uninspected_reasons["src/App.kt"]
+    assert "src/App.kt" in kt_report.summary_markdown
+    assert "unsupported language (.kt)" in kt_report.summary_markdown
+
+    docs_diff = (
+        "diff --git a/README.md b/README.md\n"
+        "--- a/README.md\n"
+        "+++ b/README.md\n"
+        "@@ -1 +1,2 @@\n"
+        " # Title\n"
+        "+Updated docs\n"
+    )
+    docs_state = review_pr(docs_diff, {"README.md": "# Title\n"}, {"README.md": "# Title\nUpdated docs\n"})
+    docs_report = docs_state["consolidated_report"]
+    assert docs_report.review_outcome == ReviewOutcome.CLEAN
+    assert docs_report.uninspected_files == []

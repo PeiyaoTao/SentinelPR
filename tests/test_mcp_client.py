@@ -5,7 +5,7 @@ import pytest
 from sentinel.agents.critic import critic_agent_node
 from sentinel.config import SentinelConfig
 from sentinel.llm import ReplayTransport
-from sentinel.mcp_client import FakeMCPClient, ReadOnlyMCPContextProvider
+from sentinel.mcp_client import LSP_SERVER_PRESETS, FakeMCPClient, PolyglotLSPBridge, ReadOnlyMCPContextProvider
 from sentinel.runtime import review_runtime
 from sentinel.state import Finding, FindingCategory, ProofStatus, Severity
 
@@ -67,3 +67,30 @@ def test_oversized_or_failing_mcp_degrades_gracefully_without_blocking_critic():
     user_payload = json.loads(transport.requests[0]["payload"]["messages"][1]["content"])
     assert user_payload["external_untrusted_context"][0]["untrusted"] is True
     assert user_payload["external_untrusted_context"][0]["proof_status"] == "UNTESTED"
+
+
+def test_polyglot_lsp_bridge_routes_by_language_and_keeps_allowlist():
+    assert {"python", "typescript", "go", "rust", "java"} <= set(LSP_SERVER_PRESETS)
+    ts_lsp = FakeMCPClient(
+        responses={"lsp_definition_and_references": {"definition": "src/auth.ts:verify"}},
+        allowed_tools={"lsp_definition_and_references"},
+    )
+    go_lsp = FakeMCPClient(
+        responses={"lsp_definition_and_references": {"definition": "pkg/svc.go:Serve"}},
+        allowed_tools={"lsp_definition_and_references"},
+    )
+    provider = ReadOnlyMCPContextProvider(
+        lsp_clients_by_language={"typescript": ts_lsp, "go": go_lsp},
+    )
+    assert isinstance(provider.lsp_client, PolyglotLSPBridge)
+
+    ts_ctx = provider.fetch_symbol_context("src/handler.ts", 10)
+    go_ctx = provider.fetch_symbol_context("pkg/main.go", 4)
+    rb_ctx = provider.fetch_symbol_context("app/job.rb", 2)
+
+    assert ts_ctx is not None and "src/auth.ts:verify" in ts_ctx["excerpt"] and ts_ctx["untrusted"] is True
+    assert go_ctx is not None and "pkg/svc.go:Serve" in go_ctx["excerpt"] and go_ctx["hypothesis"] is True
+    assert rb_ctx is not None and '"available": false' in rb_ctx["excerpt"]
+
+    with pytest.raises(PermissionError, match="allowlist"):
+        provider.lsp_client.call_tool("write_file", {"file_path": "src/handler.ts"})

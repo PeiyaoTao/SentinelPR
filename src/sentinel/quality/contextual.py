@@ -6,6 +6,7 @@ from typing import Any, Literal, Optional
 
 from sentinel.config import SentinelConfig
 from sentinel.conventions import RepoConventions, build_prefix_cached_system, select_rule_templates
+from sentinel.languages import is_supported_source_file
 from sentinel.llm import LLMClient, get_llm_client
 from sentinel.llm_budget import adaptive_stage_limits, profile_evidence_rounds
 from sentinel.quality.models import AdviceDecision, ContextualAdvice, QualityFinding, QualityReview, SourceLocation
@@ -186,8 +187,8 @@ def contextual_quality_node(state):
         return {"quality_review": review}
     groups = group_observations(review.findings)
     selected = review_selection(groups, state["quality_index"])
-    changed_py_files = len([p for p in state.get("changed_files", []) if p.endswith(".py")])
-    _, max_groups = adaptive_stage_limits(config, changed_py_files)
+    changed_source_files = len([p for p in state.get("changed_files", []) if is_supported_source_file(p)])
+    _, max_groups = adaptive_stage_limits(config, changed_source_files)
 
     to_assess = selected[:max_groups]
     overflow = selected[max_groups:]
