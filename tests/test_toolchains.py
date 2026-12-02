@@ -25,6 +25,16 @@ def test_detect_toolchain_auto_and_explicit(tmp_path):
     (go_dir / "go.mod").write_text("module example.com/app\n", encoding="utf-8")
     assert detect_toolchain(go_dir).name == "go"
 
+    rust_dir = tmp_path / "rust_app"
+    rust_dir.mkdir()
+    (rust_dir / "Cargo.toml").write_text('[package]\nname = "app"\nversion = "0.1.0"\n', encoding="utf-8")
+    assert detect_toolchain(rust_dir).name == "rust"
+
+    java_dir = tmp_path / "java_app"
+    java_dir.mkdir()
+    (java_dir / "pom.xml").write_text("<project></project>", encoding="utf-8")
+    assert detect_toolchain(java_dir).name == "java"
+
     with pytest.raises(ValueError):
         detect_toolchain(tmp_path, explicit="ruby")
 
@@ -124,7 +134,7 @@ def test_language_test_template_registry_and_non_python_fail_closed():
     ts_tpl = get_test_template("typescript")
     go_tpl = get_test_template("go")
     assert py_tpl is not None and py_tpl.runner_supported is True and py_tpl.framework == "pytest"
-    assert ts_tpl is not None and ts_tpl.runner_supported is False and ts_tpl.framework == "vitest"
+    assert ts_tpl is not None and ts_tpl.runner_supported is False and ts_tpl.framework == "node-test"
     assert go_tpl is not None and go_tpl.runner_supported is False and go_tpl.framework == "go-test"
     assert get_test_template("unknown_lang") is None
 
@@ -141,3 +151,67 @@ def test_language_test_template_registry_and_non_python_fail_closed():
     out = run_test_synthesis_node({"candidate_findings": [go_finding], "head_files": {"services/cleanup.go": "package s\n"}})
     assert out["repro_tests"] == {}
     assert go_finding.proof_status == ProofStatus.UNTESTED
+
+
+def test_rust_and_java_toolchains_diagnostics_and_offline_isolation(tmp_path):
+    rust_dir = tmp_path / "rust_svc"
+    rust_dir.mkdir()
+    (rust_dir / "Cargo.toml").write_text('[package]\nname = "svc"\nversion = "0.1.0"\n', encoding="utf-8")
+    cargo_msg = json.dumps({
+        "reason": "compiler-message",
+        "message": {
+            "level": "error",
+            "code": {"code": "E0425"},
+            "spans": [{"file_name": "src/main.rs", "line_start": 7, "is_primary": True}],
+            "message": "secret symbol leak",
+        },
+    }).encode("utf-8")
+    rust_runner = FakeContainerRunner(
+        lambda **kw: ContainerResult(returncode=101, stdout=cargo_msg) if "clippy" in " ".join(kw["command"]) else ContainerResult(returncode=0, stdout=b"")
+    )
+    rust_report = run_checks(rust_dir, ["lint", "tests", "dependencies"], runner=rust_runner)
+    rust_by_name = {r.name: r for r in rust_report.results}
+    assert rust_by_name["lint"].status == "failed"
+    assert rust_by_name["lint"].issues[0].rule == "E0425"
+    assert rust_by_name["lint"].issues[0].path == "src/main.rs"
+    assert rust_by_name["lint"].issues[0].line == 7
+    assert "secret symbol leak" not in rust_report.model_dump_json()
+    assert rust_by_name["tests"].status == "passed"
+    assert rust_by_name["dependencies"].status == "incomplete"
+
+    java_dir = tmp_path / "java_svc"
+    java_dir.mkdir()
+    (java_dir / "pom.xml").write_text("<project></project>", encoding="utf-8")
+    java_runner = FakeContainerRunner(
+        lambda **kw: ContainerResult(returncode=1, stdout=b"[ERROR] /tmp/project/src/Main.java:[12,5] secret compile error\n")
+    )
+    java_report = run_checks(java_dir, ["types"], runner=java_runner)
+    assert java_report.results[0].status == "failed"
+    assert java_report.results[0].issues[0].path == "src/Main.java"
+    assert java_report.results[0].issues[0].line == 12
+    assert "secret compile error" not in java_report.model_dump_json()
+
+
+def test_node_toolchain_missing_config_returns_incomplete(tmp_path):
+    (tmp_path / "package.json").write_text('{"name":"plain-js"}', encoding="utf-8")
+
+    def missing_cfg_handler(**kwargs):
+        cmd = " ".join(kwargs["command"])
+        if "eslint" in cmd:
+            return ContainerResult(
+                returncode=2,
+                stdout=b"Oops! Something went wrong!\nESLint: 8.57.0\nESLint couldn't find a configuration file.\n",
+            )
+        if "tsc" in cmd:
+            return ContainerResult(
+                returncode=1,
+                stdout=b"Version 5.6.3\ntsc: The TypeScript Compiler - Version 5.6.3\n",
+            )
+        return ContainerResult(returncode=0, stdout=b"")
+
+    report = run_checks(tmp_path, ["lint", "types", "build", "tests"], runner=FakeContainerRunner(missing_cfg_handler))
+    by_name = {r.name: r for r in report.results}
+    assert by_name["lint"].status == "incomplete"
+    assert by_name["types"].status == "incomplete"
+    assert by_name["build"].status == "incomplete"
+    assert by_name["tests"].status == "passed"

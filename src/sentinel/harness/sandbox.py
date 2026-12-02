@@ -20,6 +20,20 @@ code = subprocess.call(['python', '-m', 'pytest', 'test_repro.py', '-v', '--tb=s
 sys.exit(code)
 """
 
+_SH_SANDBOX_BOOTSTRAP = (
+    "mkdir -p /tmp/project && "
+    "tar -xf - -C /tmp/project && "
+    "cd /tmp/project && "
+    'exec "$@"'
+)
+_GO_SANDBOX_BOOTSTRAP = (
+    "mkdir -p /tmp/project && "
+    "tar -xf - -C /tmp/project && "
+    "(test -d /opt/gocache && cp -r /opt/gocache /tmp/gocache || true) && "
+    "cd /tmp/project && "
+    'exec "$@"'
+)
+
 
 def is_docker_available() -> bool:
     """Checks whether the Docker daemon is available and accessible."""
@@ -63,11 +77,54 @@ def classify_pytest_output(returncode: int, output: str) -> ProofStatus:
     return ProofStatus.EXECUTION_FAILED
 
 
+def classify_go_test_output(returncode: int, output: str) -> ProofStatus:
+    """Classify Go `go test -v` output strictly, separating build/setup errors from test failures."""
+    if returncode == 0:
+        if "[no test files]" in output or "testing: warning: no tests to run" in output:
+            return ProofStatus.EXECUTION_FAILED
+        return ProofStatus.NOT_REPRODUCED
+    setup_patterns = (
+        r"\[build failed\]",
+        r"\[setup failed\]",
+        r"cannot find package",
+        r"syntax error:",
+        r"undefined:",
+        r"command not found",
+        r"not found",
+    )
+    if any(re.search(pat, output, re.IGNORECASE) for pat in setup_patterns):
+        return ProofStatus.EXECUTION_FAILED
+    if returncode == 1 and "--- FAIL:" in output:
+        return ProofStatus.REPRODUCED_DYNAMICALLY
+    return ProofStatus.EXECUTION_FAILED
+
+
+def classify_node_test_output(returncode: int, output: str) -> ProofStatus:
+    """Classify Node `node --test` output strictly, separating syntax/module errors from test assertions."""
+    if returncode == 0:
+        return ProofStatus.NOT_REPRODUCED
+    setup_patterns = (
+        r"SyntaxError:",
+        r"ERR_MODULE_NOT_FOUND",
+        r"Cannot find module",
+        r"ReferenceError:",
+        r"command not found",
+        r"not found",
+    )
+    if any(re.search(pat, output, re.IGNORECASE) for pat in setup_patterns):
+        return ProofStatus.EXECUTION_FAILED
+    if returncode == 1 and ("not ok " in output or "AssertionError" in output or "✖" in output or "failing " in output):
+        return ProofStatus.REPRODUCED_DYNAMICALLY
+    return ProofStatus.EXECUTION_FAILED
+
+
 def execute_test_script(
     script_code: str,
     timeout: Optional[int] = None,
     docker_image: Optional[str] = None,
     runner: Optional[ContainerRunner] = None,
+    *,
+    language: str = "python",
 ) -> Tuple[ProofStatus, str]:
     """
     Executes a synthesized reproduction test script strictly inside an isolated container sandbox.
@@ -76,9 +133,40 @@ def execute_test_script(
     if not script_code.strip():
         return ProofStatus.UNTESTED, "Empty test script provided."
 
+    lang = language.lower()
     config = get_active_config()
     resolved_timeout = timeout if timeout is not None else config.sandbox_timeout_seconds
-    resolved_image = docker_image or config.sandbox_image
+
+    tmp_exec = False
+    if lang == "python":
+        resolved_image = docker_image or config.sandbox_image
+        files = {"test_repro.py": script_code.encode("utf-8")}
+        command = ["-I", "-c", SANDBOX_BOOTSTRAP]
+        entrypoint = "python"
+        classifier = classify_pytest_output
+    elif lang == "go":
+        resolved_image = docker_image or "sentinel-checks-go:local"
+        files = {
+            "go.mod": b"module repro\n\ngo 1.22\n",
+            "repro_test.go": script_code.encode("utf-8"),
+        }
+        command = ["-c", _GO_SANDBOX_BOOTSTRAP, "sentinel-repro", "env", "HOME=/tmp", "GOCACHE=/tmp/gocache", "GOPROXY=off", "GOSUMDB=off", "go", "test", "-v", "./..."]
+        entrypoint = "sh"
+        classifier = classify_go_test_output
+        tmp_exec = True
+    elif lang in {"javascript", "typescript"}:
+        resolved_image = docker_image or "sentinel-checks-node:local"
+        use_cjs = "require(" in script_code and not re.search(r"^\s*import\s+", script_code, re.MULTILINE)
+        filename = "repro.test.cjs" if use_cjs else "repro.test.mjs"
+        files = {filename: script_code.encode("utf-8")}
+        command = ["-c", _SH_SANDBOX_BOOTSTRAP, "sentinel-repro", "env", "HOME=/tmp", "node", "--test", filename]
+        entrypoint = "sh"
+        classifier = classify_node_test_output
+    else:
+        return (
+            ProofStatus.SANDBOX_UNAVAILABLE,
+            f"No isolated reproduction sandbox is configured for language '{language}'.",
+        )
 
     if runner is None:
         if not is_docker_available():
@@ -93,13 +181,14 @@ def execute_test_script(
 
     res = active_runner.run(
         image=resolved_image,
-        files={"test_repro.py": script_code.encode("utf-8")},
-        command=["-I", "-c", SANDBOX_BOOTSTRAP],
+        files=files,
+        command=command,
         timeout=resolved_timeout,
-        entrypoint="python",
+        entrypoint=entrypoint,
         memory="512m",
         cpus="1.0",
         max_output_bytes=256_000,
+        tmp_exec=tmp_exec,
     )
     if res.unavailable:
         return (
@@ -110,4 +199,9 @@ def execute_test_script(
     if res.timed_out:
         return ProofStatus.TIMEOUT, f"Execution timed out after {resolved_timeout} seconds."
     output = res.stdout.decode("utf-8", errors="replace")
-    return classify_pytest_output(res.returncode, output), output
+    if res.returncode in (125, 126, 127) and ("No such image" in output or "not found" in output or "Unable to find image" in output):
+        return (
+            ProofStatus.SANDBOX_UNAVAILABLE,
+            f"Prepared sandbox image '{resolved_image}' is unavailable locally.",
+        )
+    return classifier(res.returncode, output), output

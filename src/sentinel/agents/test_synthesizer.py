@@ -10,6 +10,7 @@ import textwrap
 from typing import Any, Dict, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
+from sentinel.container import is_docker_image_present
 from sentinel.harness.sandbox import execute_test_script
 from sentinel.languages import get_language_for_path
 from sentinel.llm import get_llm_client
@@ -38,6 +39,7 @@ class LanguageTestTemplate:
     test_filename: str
     runner_supported: bool
     example_hint: str
+    default_image: str = "sentinel-checks:local"
 
 
 LANGUAGE_TEST_TEMPLATES: dict[str, LanguageTestTemplate] = {
@@ -47,20 +49,23 @@ LANGUAGE_TEST_TEMPLATES: dict[str, LanguageTestTemplate] = {
         test_filename="test_repro.py",
         runner_supported=True,
         example_hint="Define a standalone pytest test_ function asserting expected safe behavior.",
+        default_image="sentinel-checks:local",
     ),
     "typescript": LanguageTestTemplate(
         language="typescript",
-        framework="vitest",
-        test_filename="repro.test.ts",
+        framework="node-test",
+        test_filename="repro.test.mjs",
         runner_supported=False,
-        example_hint="Vitest unit test (requires prepared Node/TS sandbox image).",
+        example_hint="Node built-in node:test script (requires prepared Node/TS sandbox image).",
+        default_image="sentinel-checks-node:local",
     ),
     "javascript": LanguageTestTemplate(
         language="javascript",
-        framework="vitest",
-        test_filename="repro.test.js",
+        framework="node-test",
+        test_filename="repro.test.mjs",
         runner_supported=False,
-        example_hint="Vitest unit test (requires prepared Node/JS sandbox image).",
+        example_hint="Node built-in node:test script (requires prepared Node/JS sandbox image).",
+        default_image="sentinel-checks-node:local",
     ),
     "go": LanguageTestTemplate(
         language="go",
@@ -68,6 +73,7 @@ LANGUAGE_TEST_TEMPLATES: dict[str, LanguageTestTemplate] = {
         test_filename="repro_test.go",
         runner_supported=False,
         example_hint="Go testing.T test (requires prepared Go sandbox image).",
+        default_image="sentinel-checks-go:local",
     ),
     "java": LanguageTestTemplate(
         language="java",
@@ -75,6 +81,7 @@ LANGUAGE_TEST_TEMPLATES: dict[str, LanguageTestTemplate] = {
         test_filename="ReproTest.java",
         runner_supported=False,
         example_hint="JUnit 5 test (requires prepared JVM sandbox image).",
+        default_image="sentinel-checks-java:local",
     ),
     "rust": LanguageTestTemplate(
         language="rust",
@@ -82,6 +89,7 @@ LANGUAGE_TEST_TEMPLATES: dict[str, LanguageTestTemplate] = {
         test_filename="repro_test.rs",
         runner_supported=False,
         example_hint="Rust #[test] function (requires prepared Cargo sandbox image).",
+        default_image="sentinel-checks-rust:local",
     ),
 }
 
@@ -91,6 +99,20 @@ def get_test_template(language: Optional[str]) -> Optional[LanguageTestTemplate]
     if not language:
         return None
     return LANGUAGE_TEST_TEMPLATES.get(language.lower())
+
+
+def is_language_sandbox_ready(language: Optional[str], *, runner: Any = None) -> bool:
+    """Return True if a language has a runnable offline sandbox image or injected test runner."""
+    template = get_test_template(language)
+    if template is None:
+        return False
+    if template.runner_supported:
+        return True
+    if language and language.lower() in {"go", "javascript", "typescript"}:
+        if runner is not None:
+            return True
+        return is_docker_image_present(template.default_image)
+    return False
 
 
 def _sanitize_traceback(output: str, limit: int = 2000) -> str:
@@ -194,6 +216,16 @@ def _llm_synthesize_script(finding: Finding, file_content: str, *, repair_traceb
         return ""
 
 
+def _run_repro_script(script: str, runner: Any, language: Optional[str]) -> tuple[ProofStatus, str]:
+    if language and language != "python":
+        if runner is not None:
+            return execute_test_script(script, runner=runner, language=language)
+        return execute_test_script(script, language=language)
+    if runner is not None:
+        return execute_test_script(script, runner=runner)
+    return execute_test_script(script)
+
+
 def test_synthesis_node(state: PRReviewState) -> Dict[str, Any]:
     """
     LangGraph node: Generates and executes reproduction tests for candidate findings.
@@ -207,7 +239,8 @@ def test_synthesis_node(state: PRReviewState) -> Dict[str, Any]:
 
     for finding in candidate_findings:
         if finding.category == FindingCategory.LOGIC:
-            template = get_test_template(get_language_for_path(finding.file_path))
+            lang = get_language_for_path(finding.file_path)
+            template = get_test_template(lang)
             if template is None or not template.runner_supported:
                 finding.proof_status = ProofStatus.UNTESTED
                 continue
@@ -223,7 +256,7 @@ def test_synthesis_node(state: PRReviewState) -> Dict[str, Any]:
                 continue
 
             repro_tests[finding.id] = script
-            status, output = execute_test_script(script, runner=runner) if runner is not None else execute_test_script(script)
+            status, output = _run_repro_script(script, runner, lang)
 
             attempts = 0
             while status in {ProofStatus.EXECUTION_FAILED, ProofStatus.ENV_SETUP_ERROR} and attempts < max_repairs:
@@ -234,7 +267,7 @@ def test_synthesis_node(state: PRReviewState) -> Dict[str, Any]:
                     repaired_script = repaired or ("import sys\nimport os\nimport pytest\n" + script)
                 else:
                     repaired_script = "import sys\nimport os\nimport pytest\n" + script
-                status, output = execute_test_script(repaired_script, runner=runner) if runner is not None else execute_test_script(repaired_script)
+                status, output = _run_repro_script(repaired_script, runner, lang)
                 script = repaired_script
                 if status not in {ProofStatus.EXECUTION_FAILED, ProofStatus.ENV_SETUP_ERROR}:
                     break
