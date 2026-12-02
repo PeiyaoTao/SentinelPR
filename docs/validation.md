@@ -2,7 +2,7 @@
 
 [Back to README](../README.md) · [Outcome meanings](reports.md) · [GitHub execution](github-actions.md)
 
-Repository review is static by default. `--checks` explicitly runs validation tools and attaches their results to the final report. Locally it requires `--repo`; the GitHub PR entry point runs checks against the full immutable head snapshot. Use `--toolchain auto|python|node|go|rust|java` to select or override the ecosystem adapter (`auto` inspects `pyproject.toml`, `go.mod`, `Cargo.toml`, `pom.xml`/`build.gradle`, and `package.json`).
+Repository review is static by default. `--checks` explicitly runs validation tools and attaches their results to the final report. Locally it requires `--repo`; the GitHub PR entry point runs checks against the full immutable head snapshot. Use `--toolchain auto|python|node|go|rust|java|ruby|php|csharp|cpp` to select or override the ecosystem adapter (`auto` inspects `pyproject.toml`, `go.mod`, `Cargo.toml`, `pom.xml`/`build.gradle`, `*.csproj`/`*.sln`, `Gemfile`, `composer.json`, `package.json`, and `CMakeLists.txt`/`conan.lock`/`vcpkg.json`/`Makefile`).
 
 ## Prepare and run
 
@@ -15,10 +15,14 @@ docker build -f Dockerfile.checks.node -t sentinel-checks-node:local .
 docker build -f Dockerfile.checks.go -t sentinel-checks-go:local .
 docker build -f Dockerfile.checks.rust -t sentinel-checks-rust:local .
 docker build -f Dockerfile.checks.java -t sentinel-checks-java:local .
+docker build -f Dockerfile.checks.ruby -t sentinel-checks-ruby:local .
+docker build -f Dockerfile.checks.php -t sentinel-checks-php:local .
+docker build -f Dockerfile.checks.csharp -t sentinel-checks-csharp:local .
+docker build -f Dockerfile.checks.cpp -t sentinel-checks-cpp:local .
 python -m sentinel.cli --repo . --provider heuristics --checks all --markdown review.md --sarif review.sarif
 ```
 
-The repository ships hardened offline images ([Dockerfile.checks](../Dockerfile.checks), [Dockerfile.checks.node](../Dockerfile.checks.node), [Dockerfile.checks.go](../Dockerfile.checks.go), [Dockerfile.checks.rust](../Dockerfile.checks.rust), and [Dockerfile.checks.java](../Dockerfile.checks.java)). Supply custom tags with `--check-image YOUR_IMAGE`; the runner never installs packages or runs `postinstall` hooks while executing the target.
+The repository ships 9 hardened offline images ([Dockerfile.checks](../Dockerfile.checks), [Dockerfile.checks.node](../Dockerfile.checks.node), [Dockerfile.checks.go](../Dockerfile.checks.go), [Dockerfile.checks.rust](../Dockerfile.checks.rust), [Dockerfile.checks.java](../Dockerfile.checks.java), [Dockerfile.checks.ruby](../Dockerfile.checks.ruby), [Dockerfile.checks.php](../Dockerfile.checks.php), [Dockerfile.checks.csharp](../Dockerfile.checks.csharp), and [Dockerfile.checks.cpp](../Dockerfile.checks.cpp)) covering all 12 registered languages for both offline checks and isolated dynamic reproduction sandboxes (`execute_test_script`). Supply custom tags with `--check-image YOUR_IMAGE`; the runner never installs packages or runs `postinstall` hooks while executing the target.
 
 ```sh
 python -m sentinel.cli --repo . --provider heuristics --checks dependencies,secrets
@@ -27,16 +31,20 @@ python -m sentinel.cli --repo /path/to/ts-app --toolchain node --checks lint,typ
 python -m sentinel.cli --repo /path/to/go-mod --toolchain go --checks lint,types,tests,build
 python -m sentinel.cli --repo /path/to/rust-crate --toolchain rust --checks lint,types,tests,build
 python -m sentinel.cli --repo /path/to/maven-app --toolchain java --checks types,tests,build
+python -m sentinel.cli --repo /path/to/ruby-app --toolchain ruby --checks lint,types,tests
+python -m sentinel.cli --repo /path/to/php-app --toolchain php --checks lint,tests
+python -m sentinel.cli --repo /path/to/dotnet-app --toolchain csharp --checks lint,types,tests,build
+python -m sentinel.cli --repo /path/to/cpp-app --toolchain cpp --checks lint,types,tests,build
 ```
 
-| Check | Python (`python`) | Node / TypeScript (`node`) | Go (`go`) | Rust (`rust`) | Java (`java`) |
-| --- | --- | --- | --- | --- | --- |
-| `lint` | Ruff (`--output-format json`) | ESLint (`--format json`) | `go vet ./...` | `cargo clippy --offline` | `mvn -B -o test-compile` |
-| `types` | mypy (`--no-incremental`) | `tsc --noEmit` | `go build ./...` | `cargo check --offline` | `mvn -B -o test-compile` |
-| `tests` | pytest (`--tb=no -q`) | `npm test` (`CI=true`) | `go test -count=1 ./...` | `cargo test --offline` | `mvn -B -o test` |
-| `build` | `python -m build --no-isolation` | `tsc --noEmit` | `go build -o /tmp/sentinel-go-build ./...` | `cargo build --offline` | `mvn -B -o package -DskipTests` |
-| `dependencies` | `pip-audit` on exact `==` pins | Static `package-lock.json` → `SENTINEL_OSV_DB_PATH` / opt-in OSV | Static `go.sum` → `SENTINEL_OSV_DB_PATH` / opt-in OSV | Static `Cargo.lock` → `SENTINEL_OSV_DB_PATH` / opt-in OSV | Static `pom.xml` → `SENTINEL_OSV_DB_PATH` / opt-in OSV |
-| `secrets` | Universal local patterns | Universal local patterns | Universal local patterns | Universal local patterns | Universal local patterns |
+| Check | Python (`python`) | Node / TS (`node`) | Go (`go`) | Rust (`rust`) | Java (`java`) | Ruby (`ruby`) | PHP (`php`) | C# (`csharp`) | C / C++ (`cpp`) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `lint` | Ruff | ESLint (`--format json`) | `go vet ./...` | `cargo clippy --offline` | `mvn -B -o test-compile` | `ruby -wc` | `php -l` | `dotnet build --source /opt/nuget` | `cppcheck` |
+| `types` | mypy | `tsc --noEmit` | `go build ./...` | `cargo check --offline` | `mvn -B -o test-compile` | `ruby -c` | `php -l` | `dotnet build --source /opt/nuget` | `clang/clang++ -fsyntax-only` |
+| `tests` | pytest | `npm test` (`CI=true`) | `go test -count=1 ./...` | `cargo test --offline` | `mvn -B -o test` | `ruby -Ilib:test:spec` | `phpunit` / standalone assertions | `dotnet test --source /opt/nuget` | `ctest` / `make test` |
+| `build` | `python -m build --no-isolation` | `tsc --noEmit` | `go build ./...` | `cargo build --offline` | `mvn -B -o package -DskipTests` | `ruby -c` | `php -l` | `dotnet build --source /opt/nuget` | `cmake --build` / `make` |
+| `dependencies` | `pip-audit` | Static `package-lock.json` → OSV | Static `go.sum` → OSV | Static `Cargo.lock` → OSV | Static `pom.xml` → OSV | Static `Gemfile.lock` → OSV | Static `composer.lock` → OSV | Static `packages.lock.json` → OSV | Static `conan.lock` / `vcpkg.json` → OSV |
+| `secrets` | Universal | Universal | Universal | Universal | Universal | Universal | Universal | Universal | Universal |
 
 ## Execution boundaries
 

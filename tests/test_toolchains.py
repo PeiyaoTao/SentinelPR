@@ -35,8 +35,28 @@ def test_detect_toolchain_auto_and_explicit(tmp_path):
     (java_dir / "pom.xml").write_text("<project></project>", encoding="utf-8")
     assert detect_toolchain(java_dir).name == "java"
 
+    ruby_dir = tmp_path / "ruby_app"
+    ruby_dir.mkdir()
+    (ruby_dir / "Gemfile").write_text("source 'https://rubygems.org'\n", encoding="utf-8")
+    assert detect_toolchain(ruby_dir).name == "ruby"
+
+    php_dir = tmp_path / "php_app"
+    php_dir.mkdir()
+    (php_dir / "composer.json").write_text('{"name":"demo/app"}', encoding="utf-8")
+    assert detect_toolchain(php_dir).name == "php"
+
+    cs_dir = tmp_path / "cs_app"
+    cs_dir.mkdir()
+    (cs_dir / "App.csproj").write_text("<Project Sdk=\"Microsoft.NET.Sdk\"></Project>", encoding="utf-8")
+    assert detect_toolchain(cs_dir).name == "csharp"
+
+    cpp_dir = tmp_path / "cpp_app"
+    cpp_dir.mkdir()
+    (cpp_dir / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.20)\nproject(demo)\n", encoding="utf-8")
+    assert detect_toolchain(cpp_dir).name == "cpp"
+
     with pytest.raises(ValueError):
-        detect_toolchain(tmp_path, explicit="ruby")
+        detect_toolchain(tmp_path, explicit="cobol")
 
 
 def test_node_ts_toolchain_lint_types_tests_and_fail_closed_deps(tmp_path):
@@ -215,3 +235,80 @@ def test_node_toolchain_missing_config_returns_incomplete(tmp_path):
     assert by_name["types"].status == "incomplete"
     assert by_name["build"].status == "incomplete"
     assert by_name["tests"].status == "passed"
+
+
+def test_tier_b_toolchains_ruby_php_csharp_cpp_diagnostics_and_degradation(tmp_path):
+    # Ruby
+    rb = tmp_path / "rb_proj"
+    rb.mkdir()
+    (rb / "Gemfile").write_text("source 'https://rubygems.org'\n", encoding="utf-8")
+    rb_runner = FakeContainerRunner(
+        lambda **kw: (
+            ContainerResult(returncode=1, stdout=b"app.rb:9: secret syntax error\n")
+            if "-wc" in " ".join(kw["command"])
+            else ContainerResult(returncode=0, stdout=b"SENTINEL_NO_TESTS\n")
+        )
+    )
+    rb_rep = run_checks(rb, ["lint", "tests", "dependencies"], runner=rb_runner)
+    rb_by = {r.name: r for r in rb_rep.results}
+    assert rb_by["lint"].status == "failed" and rb_by["lint"].issues[0].path == "app.rb" and rb_by["lint"].issues[0].line == 9
+    assert "secret syntax error" not in rb_rep.model_dump_json()
+    assert rb_by["tests"].status == "incomplete"
+    assert rb_by["dependencies"].status == "incomplete"
+
+    # PHP
+    php_dir = tmp_path / "php_proj"
+    php_dir.mkdir()
+    (php_dir / "composer.json").write_text('{"name":"demo/php"}', encoding="utf-8")
+    php_runner = FakeContainerRunner(
+        lambda **kw: (
+            ContainerResult(returncode=1, stdout=b"Parse error: secret syntax in src/Index.php on line 14\n")
+            if "php -l" in " ".join(kw["command"])
+            else ContainerResult(returncode=0, stdout=b"SENTINEL_NO_TESTS\n")
+        )
+    )
+    php_rep = run_checks(php_dir, ["lint", "tests", "dependencies"], runner=php_runner)
+    php_by = {r.name: r for r in php_rep.results}
+    assert php_by["lint"].status == "failed" and php_by["lint"].issues[0].path == "src/Index.php" and php_by["lint"].issues[0].line == 14
+    assert "secret syntax" not in php_rep.model_dump_json()
+    assert php_by["tests"].status == "incomplete"
+    assert php_by["dependencies"].status == "incomplete"
+
+    # C#
+    cs_dir = tmp_path / "cs_proj"
+    cs_dir.mkdir()
+    (cs_dir / "Demo.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk"></Project>', encoding="utf-8")
+    cs_runner = FakeContainerRunner(
+        lambda **kw: (
+            ContainerResult(returncode=1, stdout=b"Program.cs(6,13): error CS0103: secret token does not exist\n")
+            if "dotnet build" in " ".join(kw["command"])
+            else ContainerResult(returncode=1, stdout=b"error NU1101: Unable to find package Foo\n")
+        )
+    )
+    cs_rep = run_checks(cs_dir, ["types", "tests", "dependencies"], runner=cs_runner)
+    cs_by = {r.name: r for r in cs_rep.results}
+    assert cs_by["types"].status == "failed" and cs_by["types"].issues[0].rule == "CS0103" and cs_by["types"].issues[0].line == 6
+    assert "secret token" not in cs_rep.model_dump_json()
+    assert cs_by["tests"].status == "incomplete"
+    assert cs_by["dependencies"].status == "incomplete"
+
+    # C/C++
+    cpp_dir = tmp_path / "cpp_proj"
+    cpp_dir.mkdir()
+    (cpp_dir / "CMakeLists.txt").write_text("project(demo)\n", encoding="utf-8")
+    cpp_runner = FakeContainerRunner(
+        lambda **kw: (
+            ContainerResult(returncode=1, stdout=b"src/main.cpp:11:nullPointer\n")
+            if "cppcheck" in " ".join(kw["command"])
+            else ContainerResult(returncode=1, stdout=b"src/main.cpp:4:9: error: secret undeclared\n")
+            if "-fsyntax-only" in " ".join(kw["command"])
+            else ContainerResult(returncode=0, stdout=b"SENTINEL_NO_TESTS\n")
+        )
+    )
+    cpp_rep = run_checks(cpp_dir, ["lint", "types", "tests", "dependencies"], runner=cpp_runner)
+    cpp_by = {r.name: r for r in cpp_rep.results}
+    assert cpp_by["lint"].status == "failed" and cpp_by["lint"].issues[0].rule == "nullPointer" and cpp_by["lint"].issues[0].line == 11
+    assert cpp_by["types"].status == "failed" and cpp_by["types"].issues[0].rule == "clang-error" and cpp_by["types"].issues[0].line == 4
+    assert "secret undeclared" not in cpp_rep.model_dump_json()
+    assert cpp_by["tests"].status == "incomplete"
+    assert cpp_by["dependencies"].status == "incomplete"
