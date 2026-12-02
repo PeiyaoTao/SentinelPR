@@ -1,9 +1,25 @@
 """Read-only external MCP client adapter with strict tool allowlists and untrusted tagging."""
 import json
 import subprocess
-from typing import Any, Iterable, Optional, Protocol
+from typing import Any, Iterable, Mapping, Optional, Protocol
 
+from sentinel.languages import get_language_for_path
 from sentinel.state import Finding, ProofStatus
+
+LSP_SERVER_PRESETS: dict[str, dict[str, Any]] = {
+    "python": {"server": "pyright-langserver", "args": ["--stdio"]},
+    "typescript": {"server": "typescript-language-server", "args": ["--stdio"]},
+    "tsx": {"server": "typescript-language-server", "args": ["--stdio"]},
+    "javascript": {"server": "typescript-language-server", "args": ["--stdio"]},
+    "go": {"server": "gopls", "args": ["serve"]},
+    "rust": {"server": "rust-analyzer", "args": []},
+    "java": {"server": "jdtls", "args": []},
+    "c": {"server": "clangd", "args": []},
+    "cpp": {"server": "clangd", "args": []},
+    "csharp": {"server": "csharp-ls", "args": []},
+    "ruby": {"server": "solargraph", "args": ["stdio"]},
+    "php": {"server": "intelephense", "args": ["--stdio"]},
+}
 
 
 class MCPToolClient(Protocol):
@@ -102,6 +118,26 @@ class FakeMCPClient:
         return payload
 
 
+class PolyglotLSPBridge:
+    """Routes read-only LSP MCP calls by file language while keeping allowlist and byte isolation."""
+
+    def __init__(self, clients_by_language: Mapping[str, MCPToolClient]):
+        self.clients_by_language = {k.lower(): v for k, v in clients_by_language.items()}
+
+    def client_for_path(self, file_path: str) -> Optional[MCPToolClient]:
+        lang = get_language_for_path(file_path)
+        if lang is None:
+            return None
+        return self.clients_by_language.get(lang)
+
+    def call_tool(self, tool_name: str, arguments: dict[str, Any], *, timeout: float = 10.0) -> dict[str, Any]:
+        file_path = str(arguments.get("file_path", ""))
+        client = self.client_for_path(file_path)
+        if client is None:
+            return {"available": False, "language": get_language_for_path(file_path)}
+        return client.call_tool(tool_name, arguments, timeout=timeout)
+
+
 class ReadOnlyMCPContextProvider:
     """Combines read-only LSP, SAST/SCA, and Issue/ADR MCP sources as untrusted advisory context."""
 
@@ -109,12 +145,13 @@ class ReadOnlyMCPContextProvider:
         self,
         *,
         lsp_client: Optional[MCPToolClient] = None,
+        lsp_clients_by_language: Optional[Mapping[str, MCPToolClient]] = None,
         sast_client: Optional[MCPToolClient] = None,
         intent_client: Optional[MCPToolClient] = None,
         timeout: float = 5.0,
         max_item_chars: int = 1200,
     ):
-        self.lsp_client = lsp_client
+        self.lsp_client = lsp_client or (PolyglotLSPBridge(lsp_clients_by_language) if lsp_clients_by_language else None)
         self.sast_client = sast_client
         self.intent_client = intent_client
         self.timeout = timeout

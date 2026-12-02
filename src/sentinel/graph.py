@@ -46,6 +46,21 @@ _SECURITY_SENSITIVE_TOKENS = (
     "unsafe",
     "new function",
     "query(",
+    "strcpy",
+    "strcat",
+    "sprintf",
+    "gets(",
+    "system(",
+    "popen(",
+    "printf(",
+    "sqlcommand",
+    "binaryformatter",
+    "process.start",
+    "marshal.load",
+    "shell_exec",
+    "passthru",
+    "proc_open",
+    "unserialize",
 )
 
 

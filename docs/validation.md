@@ -2,7 +2,7 @@
 
 [Back to README](../README.md) · [Outcome meanings](reports.md) · [GitHub execution](github-actions.md)
 
-Repository review is static by default. `--checks` explicitly runs validation tools and attaches their results to the final report. Locally it requires `--repo`; the GitHub PR entry point runs checks against the full immutable head snapshot. Use `--toolchain auto|python|node|go` to select or override the ecosystem adapter (`auto` inspects `pyproject.toml`, `go.mod`, and `package.json`).
+Repository review is static by default. `--checks` explicitly runs validation tools and attaches their results to the final report. Locally it requires `--repo`; the GitHub PR entry point runs checks against the full immutable head snapshot. Use `--toolchain auto|python|node|go|rust|java` to select or override the ecosystem adapter (`auto` inspects `pyproject.toml`, `go.mod`, `Cargo.toml`, `pom.xml`/`build.gradle`, and `package.json`).
 
 ## Prepare and run
 
@@ -11,42 +11,32 @@ For this SentinelPR checkout, with Docker running:
 ```sh
 python -m pip install -e ".[dev,checks]"
 docker build -f Dockerfile.checks -t sentinel-checks:local .
+docker build -f Dockerfile.checks.node -t sentinel-checks-node:local .
+docker build -f Dockerfile.checks.go -t sentinel-checks-go:local .
+docker build -f Dockerfile.checks.rust -t sentinel-checks-rust:local .
+docker build -f Dockerfile.checks.java -t sentinel-checks-java:local .
 python -m sentinel.cli --repo . --provider heuristics --checks all --markdown review.md --sarif review.sarif
 ```
 
-The maintained [Dockerfile.checks](../Dockerfile.checks) prepares this project's pinned Python dependencies. Other ecosystems require their own trusted offline image (`sentinel-checks-node:local` for Node/TS, `sentinel-checks-go:local` for Go) containing pre-installed tools and vendored/cached dependencies; supply custom tags with `--check-image YOUR_IMAGE`. The runner never installs packages or runs `postinstall` hooks while executing the target.
+The repository ships hardened offline images ([Dockerfile.checks](../Dockerfile.checks), [Dockerfile.checks.node](../Dockerfile.checks.node), [Dockerfile.checks.go](../Dockerfile.checks.go), [Dockerfile.checks.rust](../Dockerfile.checks.rust), and [Dockerfile.checks.java](../Dockerfile.checks.java)). Supply custom tags with `--check-image YOUR_IMAGE`; the runner never installs packages or runs `postinstall` hooks while executing the target.
 
 ```sh
 python -m sentinel.cli --repo . --provider heuristics --checks dependencies,secrets
 python -m sentinel.cli --repo . --provider heuristics --checks lint,types,tests,build --check-timeout 300
-python -m sentinel.cli --repo /path/to/ts-app --toolchain node --check-image sentinel-checks-node:local --checks lint,types,tests
-python -m sentinel.cli --repo /path/to/go-mod --toolchain go --check-image sentinel-checks-go:local --checks lint,types,tests,build
+python -m sentinel.cli --repo /path/to/ts-app --toolchain node --checks lint,types,tests
+python -m sentinel.cli --repo /path/to/go-mod --toolchain go --checks lint,types,tests,build
+python -m sentinel.cli --repo /path/to/rust-crate --toolchain rust --checks lint,types,tests,build
+python -m sentinel.cli --repo /path/to/maven-app --toolchain java --checks types,tests,build
 ```
 
-| Check | Python (`python`) | Node / TypeScript (`node`) | Go (`go`) |
-| --- | --- | --- | --- |
-| `lint` | Ruff (`--output-format json`) | ESLint (`--format json`) | `go vet ./...` |
-| `types` | mypy (`--no-incremental`) | `tsc --noEmit` | `go build ./...` |
-| `tests` | pytest (`--tb=no -q`) | `npm test -- --run` (`CI=true`) | `go test -count=1 ./...` |
-| `build` | `python -m build --no-isolation` | `tsc --noEmit` | `go build -o /tmp/sentinel-go-build ./...` |
-| `dependencies` | `pip-audit` on exact `==` pins | Requires `package-lock.json`; fail-closed `incomplete` if offline CVE DB absent | Requires `go.sum`; fail-closed `incomplete` if offline CVE DB absent |
-| `secrets` | Universal local patterns | Universal local patterns | Universal local patterns |
-
-### Example hardened multi-language offline images
-
-```dockerfile
-# Example: Dockerfile.checks.node (prepare dependencies at image-build time, never at runtime)
-FROM node:20-slim
-WORKDIR /opt/tools
-RUN npm install -g eslint typescript
-USER 65534:65534
-```
-
-```dockerfile
-# Example: Dockerfile.checks.go (run with GOPROXY=off GOSUMDB=off inside --network=none)
-FROM golang:1.22-alpine
-USER 65534:65534
-```
+| Check | Python (`python`) | Node / TypeScript (`node`) | Go (`go`) | Rust (`rust`) | Java (`java`) |
+| --- | --- | --- | --- | --- | --- |
+| `lint` | Ruff (`--output-format json`) | ESLint (`--format json`) | `go vet ./...` | `cargo clippy --offline` | `mvn -B -o test-compile` |
+| `types` | mypy (`--no-incremental`) | `tsc --noEmit` | `go build ./...` | `cargo check --offline` | `mvn -B -o test-compile` |
+| `tests` | pytest (`--tb=no -q`) | `npm test` (`CI=true`) | `go test -count=1 ./...` | `cargo test --offline` | `mvn -B -o test` |
+| `build` | `python -m build --no-isolation` | `tsc --noEmit` | `go build -o /tmp/sentinel-go-build ./...` | `cargo build --offline` | `mvn -B -o package -DskipTests` |
+| `dependencies` | `pip-audit` on exact `==` pins | Static `package-lock.json` → `SENTINEL_OSV_DB_PATH` / opt-in OSV | Static `go.sum` → `SENTINEL_OSV_DB_PATH` / opt-in OSV | Static `Cargo.lock` → `SENTINEL_OSV_DB_PATH` / opt-in OSV | Static `pom.xml` → `SENTINEL_OSV_DB_PATH` / opt-in OSV |
+| `secrets` | Universal local patterns | Universal local patterns | Universal local patterns | Universal local patterns | Universal local patterns |
 
 ## Execution boundaries
 

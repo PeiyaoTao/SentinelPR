@@ -261,3 +261,82 @@ def test_conventions_and_cache_hash_cover_polyglot_and_scm(tmp_path, monkeypatch
     assert isinstance(before, str)
     # Silence unused Path import warning if any
     assert Path(fake_pkg).exists()
+
+
+def test_tier_b_rules_c_cpp_csharp_ruby_php_positive_and_counterexamples():
+    bad_c = (
+        "void handle(char *dst, char *src, char *cmd) {\n"
+        "  strcpy(dst, src);\n"
+        "  system(cmd);\n"
+        "  printf(cmd);\n"
+        "}\n"
+    )
+    assert {"c.unsafe-buffer-func", "c.command-injection", "c.format-string"} <= {
+        f.rule_id for f in _all_findings("src/net.c", bad_c)
+    }
+    safe_c = (
+        "void handle(char *dst, const char *src, int n) {\n"
+        "  snprintf(dst, n, \"%s\", src);\n"
+        "  printf(\"%s\", src);\n"
+        "}\n"
+    )
+    assert _all_findings("src/safe.c", safe_c) == []
+
+    bad_cs = (
+        "public class Svc {\n"
+        "  public void Run(string u, SqlConnection conn) {\n"
+        "    var cmd = new SqlCommand(\"SELECT * FROM t WHERE id=\" + u, conn);\n"
+        "    System.Diagnostics.Process.Start(u);\n"
+        "    var bf = new BinaryFormatter();\n"
+        "  }\n"
+        "}\n"
+    )
+    assert {"csharp.sql-injection", "csharp.command-injection", "csharp.unsafe-deserialization"} <= {
+        f.rule_id for f in _all_findings("Services/Svc.cs", bad_cs)
+    }
+
+    bad_rb = (
+        "def run(code, cmd, data)\n"
+        "  eval(code)\n"
+        "  system(\"ls #{cmd}\")\n"
+        "  YAML.load(data)\n"
+        "end\n"
+    )
+    assert {"ruby.dynamic-eval", "ruby.command-injection", "ruby.unsafe-deserialization"} <= {
+        f.rule_id for f in _all_findings("app/run.rb", bad_rb)
+    }
+    safe_rb = (
+        "def run(data)\n"
+        "  system('echo ok')\n"
+        "  YAML.safe_load(data)\n"
+        "end\n"
+    )
+    assert _all_findings("app/safe.rb", safe_rb) == []
+
+    bad_php = (
+        "<?php\n"
+        "function run($cmd, $code, $data) {\n"
+        "  shell_exec($cmd);\n"
+        "  eval($code);\n"
+        "  unserialize($data);\n"
+        "}\n"
+    )
+    assert {"php.command-injection", "php.dynamic-eval", "php.unsafe-deserialization"} <= {
+        f.rule_id for f in _all_findings("api/run.php", bad_php)
+    }
+    safe_php = (
+        "<?php\n"
+        "function run($data) {\n"
+        "  return unserialize($data, ['allowed_classes' => false]);\n"
+        "}\n"
+    )
+    assert _all_findings("api/safe.php", safe_php) == []
+
+    tier_b_tpl = select_rule_templates(
+        ["src/net.c", "Services/Svc.cs", "app/run.rb", "api/run.php"],
+        {TrustZone.PERIMETER},
+    )
+    assert "C/C++ checks" in tier_b_tpl
+    assert "C# checks" in tier_b_tpl
+    assert "Ruby checks" in tier_b_tpl
+    assert "PHP checks" in tier_b_tpl

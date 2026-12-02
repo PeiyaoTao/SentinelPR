@@ -126,5 +126,77 @@
       }],
       "usage": {"prompt_tokens": 160, "completion_tokens": 10, "total_tokens": 170}
     }
+  ],
+  "aacr-c-01-strcpy": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {"content": "{\"findings\": []}"}
+      }],
+      "usage": {"prompt_tokens": 160, "completion_tokens": 10, "total_tokens": 170}
+    },
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"decision\": \"ACCEPT\", \"reason\": \"strcpy writes unbounded src into dst.\", \"evidence\": [{\"file_path\": \"src/copy.c\", \"line\": 2}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 140, "completion_tokens": 25, "total_tokens": 165}
+    }
+  ],
+  "aacr-cs-01-sql-concat": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {"content": "{\"findings\": []}"}
+      }],
+      "usage": {"prompt_tokens": 170, "completion_tokens": 10, "total_tokens": 180}
+    },
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"decision\": \"ACCEPT\", \"reason\": \"SqlCommand receives concatenated SQL string with id.\", \"evidence\": [{\"file_path\": \"Controllers/UsersController.cs\", \"line\": 3}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 150, "completion_tokens": 25, "total_tokens": 175}
+    }
+  ],
+  "aacr-rb-01-yaml-load": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {"content": "{\"findings\": []}"}
+      }],
+      "usage": {"prompt_tokens": 160, "completion_tokens": 10, "total_tokens": 170}
+    },
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"decision\": \"ACCEPT\", \"reason\": \"YAML.load deserializes untrusted input unsafely.\", \"evidence\": [{\"file_path\": \"app/controllers/config_controller.rb\", \"line\": 2}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 140, "completion_tokens": 25, "total_tokens": 165}
+    }
+  ],
+  "aacr-php-01-shell-exec": [
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {"content": "{\"findings\": []}"}
+      }],
+      "usage": {"prompt_tokens": 160, "completion_tokens": 10, "total_tokens": 170}
+    },
+    {
+      "choices": [{
+        "finish_reason": "stop",
+        "message": {
+          "content": "{\"decision\": \"ACCEPT\", \"reason\": \"shell_exec executes dynamic $cmd in shell.\", \"evidence\": [{\"file_path\": \"api/run.php\", \"line\": 3}]}"
+        }
+      }],
+      "usage": {"prompt_tokens": 140, "completion_tokens": 25, "total_tokens": 165}
+    }
   ]
 }

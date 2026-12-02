@@ -176,6 +176,84 @@ def _is_rust_sql_format(node: Node, raw: bytes) -> bool:
     return bool(_SQL_KEYWORD_RE.search(txt)) and ("{" in txt)
 
 
+def _contains_node_type(node: Node, types: frozenset[str]) -> bool:
+    stack = [node]
+    while stack:
+        cur = stack.pop()
+        if cur.type in types:
+            return True
+        stack.extend(cur.children)
+    return False
+
+
+def _is_c_dynamic_first_arg(node: Node, raw: bytes) -> bool:
+    args = node.child_by_field_name("arguments")
+    if args is None or not args.named_children:
+        return False
+    return args.named_children[0].type != "string_literal"
+
+
+def _is_c_format_string_vuln(node: Node, raw: bytes) -> bool:
+    fn = node.child_by_field_name("function")
+    args = node.child_by_field_name("arguments")
+    if fn is None or args is None:
+        return False
+    fn_name = _text(fn, raw).strip()
+    idx = 2 if fn_name == "snprintf" else (1 if fn_name == "fprintf" else 0)
+    if len(args.named_children) <= idx:
+        return False
+    return args.named_children[idx].type != "string_literal"
+
+
+def _is_csharp_sql_concat(node: Node, raw: bytes) -> bool:
+    args = node.child_by_field_name("arguments")
+    if args is None or not args.named_children:
+        return False
+    first = args.named_children[0]
+    txt = _text(first, raw)
+    return bool(_SQL_KEYWORD_RE.search(txt)) and _contains_node_type(
+        first, frozenset({"binary_expression", "interpolated_string_expression"})
+    )
+
+
+def _is_csharp_process_start(node: Node, raw: bytes) -> bool:
+    fn = node.child_by_field_name("function")
+    args = node.child_by_field_name("arguments")
+    if fn is None or args is None or not args.named_children:
+        return False
+    if "Process.Start" not in _text(fn, raw):
+        return False
+    return not _contains_node_type(args.named_children[0], frozenset({"string_literal"})) or _contains_node_type(
+        args.named_children[0], frozenset({"binary_expression", "interpolated_string_expression", "identifier"})
+    )
+
+
+def _is_ruby_dynamic_arg(node: Node, raw: bytes) -> bool:
+    args = node.child_by_field_name("arguments")
+    if args is None or not args.named_children:
+        return False
+    first = args.named_children[0]
+    if first.type == "string":
+        return _contains_node_type(first, frozenset({"interpolation"}))
+    return True
+
+
+def _is_php_dynamic_arg(node: Node, raw: bytes) -> bool:
+    args = node.child_by_field_name("arguments")
+    if args is None or not args.named_children:
+        return False
+    first = args.named_children[0]
+    return _contains_node_type(first, frozenset({"variable_name", "binary_expression", "encapsed_string", "function_call_expression"}))
+
+
+def _is_php_unsafe_unserialize(node: Node, raw: bytes) -> bool:
+    args = node.child_by_field_name("arguments")
+    if args is None or not args.named_children:
+        return False
+    txt = _text(args, raw).lower().replace(" ", "")
+    return not ("'allowed_classes'=>false" in txt or '"allowed_classes"=>false' in txt)
+
+
 RULE_CATALOG: tuple[DeclarativeRuleSpec, ...] = (
     # TypeScript / JavaScript / TSX
     DeclarativeRuleSpec(
@@ -452,6 +530,153 @@ RULE_CATALOG: tuple[DeclarativeRuleSpec, ...] = (
         explanation="An empty catch block silently suppresses exceptions and violates the Fail-Fast Principle.",
         suggested_fix="Handle the specific exception, log context, or rethrow it.",
         predicate=_has_empty_catch_body,
+    ),
+    # Tier B: C / C++
+    DeclarativeRuleSpec(
+        rule_id="c.unsafe-buffer-func",
+        languages=("c", "cpp"),
+        query_path="c/unsafe_c_func.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="Unsafe Unbounded C String/Buffer Function",
+        explanation="Functions like gets/strcpy/strcat/sprintf do not enforce destination buffer bounds and risk stack/heap buffer overflow.",
+        suggested_fix="Replace with bounded alternatives (fgets, snprintf, strlcpy/memcpy with explicit bounds).",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="c.command-injection",
+        languages=("c", "cpp"),
+        query_path="c/system_call.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Command Injection Risk (system / popen)",
+        explanation="Passing a non-literal command string to system()/popen() invokes a shell and enables command injection.",
+        suggested_fix="Use execve/posix_spawn with explicit argument arrays instead of shell invocation.",
+        predicate=_is_c_dynamic_first_arg,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="c.format-string",
+        languages=("c", "cpp"),
+        query_path="c/format_string.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="Uncontrolled Format String Argument",
+        explanation="Passing a non-literal format string to printf-family functions risks format-string memory read/write vulnerabilities.",
+        suggested_fix="Always pass a compile-time constant format string (e.g. printf(\"%s\", msg)).",
+        proof_status=ProofStatus.UNTESTED,
+        hypothesis=True,
+        predicate=_is_c_format_string_vuln,
+    ),
+    # Tier B: C#
+    DeclarativeRuleSpec(
+        rule_id="csharp.sql-injection",
+        languages=("csharp",),
+        query_path="csharp/sql_concat.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="SQL Injection via String Concatenation/Interpolation",
+        explanation="SqlCommand or raw EF SQL method receives concatenated or interpolated SQL instead of SqlParameter bindings.",
+        suggested_fix="Use parameterized SqlCommand.Parameters or FormattableString ExecuteSqlInterpolated.",
+        predicate=_is_csharp_sql_concat,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="csharp.command-injection",
+        languages=("csharp",),
+        query_path="csharp/process_start.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Command Injection Risk (Process.Start)",
+        explanation="Invoking Process.Start with dynamic arguments or shell execution can execute arbitrary commands.",
+        suggested_fix="Validate inputs strictly, set UseShellExecute = false, and pass discrete ArgumentList entries.",
+        predicate=_is_csharp_process_start,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="csharp.unsafe-deserialization",
+        languages=("csharp",),
+        query_path="csharp/binary_formatter.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Unsafe Deserialization (BinaryFormatter)",
+        explanation="BinaryFormatter is insecure on untrusted input and can lead to remote code execution.",
+        suggested_fix="Migrate to System.Text.Json or a schema-validated serializer.",
+    ),
+    # Tier B: Ruby
+    DeclarativeRuleSpec(
+        rule_id="ruby.dynamic-eval",
+        languages=("ruby",),
+        query_path="ruby/eval_call.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="Arbitrary Code Execution Risk (Ruby eval)",
+        explanation="Calling eval/instance_eval/class_eval with dynamic strings executes arbitrary Ruby code.",
+        suggested_fix="Replace dynamic eval with explicit method dispatch or static hash lookup.",
+        predicate=_is_ruby_dynamic_arg,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="ruby.command-injection",
+        languages=("ruby",),
+        query_path="ruby/command_exec.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Command Injection Risk (system / exec)",
+        explanation="Passing interpolated or dynamic strings to system/exec invokes a shell and enables command injection.",
+        suggested_fix="Pass command and arguments as separate array elements: system('cmd', arg).",
+        predicate=_is_ruby_dynamic_arg,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="ruby.unsafe-deserialization",
+        languages=("ruby",),
+        query_path="ruby/unsafe_deserialization.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Unsafe Deserialization (Marshal.load / YAML.load)",
+        explanation="Marshal.load and legacy YAML.load can instantiate arbitrary classes and execute code on untrusted payloads.",
+        suggested_fix="Use JSON.parse or YAML.safe_load with permitted_classes.",
+    ),
+    # Tier B: PHP
+    DeclarativeRuleSpec(
+        rule_id="php.command-injection",
+        languages=("php",),
+        query_path="php/command_exec.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Command Injection Risk (PHP shell execution)",
+        explanation="Passing dynamic variables to exec/shell_exec/system/passthru enables OS command injection.",
+        suggested_fix="Avoid shell wrappers or strictly escape with escapeshellarg() and allowlists.",
+        predicate=_is_php_dynamic_arg,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="php.dynamic-eval",
+        languages=("php",),
+        query_path="php/eval_call.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Arbitrary Code Execution Risk (PHP eval)",
+        explanation="eval() executes arbitrary PHP code from strings.",
+        suggested_fix="Eliminate eval() and use structured data or explicit dispatch.",
+        predicate=_is_php_dynamic_arg,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="php.unsafe-deserialization",
+        languages=("php",),
+        query_path="php/unserialize.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="Unsafe Deserialization (unserialize)",
+        explanation="unserialize() without ['allowed_classes' => false] can trigger PHP object injection gadget chains.",
+        suggested_fix="Use json_decode() or pass ['allowed_classes' => false].",
+        predicate=_is_php_unsafe_unserialize,
     ),
 )
 

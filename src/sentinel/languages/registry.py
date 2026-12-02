@@ -94,6 +94,10 @@ def strip_test_stem(path: str) -> str:
 
 
 def _parse_snippet_for_rules(adapter: SyntaxAdapter, symbol: ASTSymbolScope) -> tuple[ParsedUnit, int]:
+    if adapter.profile.name == "php" and "<?" not in symbol.code_snippet:
+        wrapped_php = adapter.parse(symbol.file_path, f"<?php\n{symbol.code_snippet}")
+        if not wrapped_php.has_syntax_error:
+            return wrapped_php, symbol.start_line - 2
     unit = adapter.parse(symbol.file_path, symbol.code_snippet)
     if not unit.has_syntax_error:
         return unit, symbol.start_line - 1

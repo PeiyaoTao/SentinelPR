@@ -28,6 +28,21 @@ _LANGUAGE_CHECKLISTS = {
     "rust": (
         "Rust checks: audit unsafe block invariants, avoid .unwrap()/.expect() on PERIMETER paths, and parameterize Command/SQL inputs."
     ),
+    "c": (
+        "C/C++ checks: avoid unbounded gets/strcpy/sprintf, validate buffer lengths, avoid shell system()/popen(), and use constant format strings."
+    ),
+    "cpp": (
+        "C/C++ checks: avoid unbounded gets/strcpy/sprintf, validate buffer lengths, avoid shell system()/popen(), and use constant format strings."
+    ),
+    "csharp": (
+        "C# checks: parameterize SqlCommand/EF raw SQL, avoid BinaryFormatter and dynamic Process.Start, and never swallow exceptions in empty catch blocks."
+    ),
+    "ruby": (
+        "Ruby checks: avoid eval/system with interpolation, use YAML.safe_load instead of YAML.load/Marshal.load."
+    ),
+    "php": (
+        "PHP checks: avoid shell_exec/system/eval on untrusted data, pass allowed_classes => false or use json_decode instead of unserialize."
+    ),
 }
 
 _INSTRUCTION_CANDIDATES = ("AGENTS.md", "CLAUDE.md", ".sentinel/instructions.md")

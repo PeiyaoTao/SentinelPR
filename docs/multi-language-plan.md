@@ -215,9 +215,9 @@ class SyntaxAdapter(Protocol):
 
 ---
 
-## 6. 实施状态（已在 `feat/multi-language-m1` 分支完成 M1–M4）
+## 6. 实施状态（已在 `feat/polyglot-adaptation` 分支完成 M1–M4 及 P1–P3）
 
 - **M1（已完成）**：建立 `src/sentinel/languages/`（`SyntaxAdapter` + `tree-sitter-language-pack<1.0` 离线预编译轮子），完成核心图节点与 `RepositoryIndex` 解耦（覆盖 12 种主流语言）。
-- **M2（已完成）**：落地通用密钥扫描 + 跨语言 `.scm` 声明式规则包（TS/JS/TSX、Go、Java、Rust 与 C#/PHP 空 catch）+ `conventions.select_rule_templates()` 语言清单注入。
-- **M3（已完成）**：扩展 `sentinel.harness.aacr_eval` 支持 `--languages` 与分语言指标汇总，新增 `benchmarks/aacr-polyglot-sample.json` 及 `aacr-polyglot-replay.json` 并接入 `.github/workflows/ci.yml` 门禁。
-- **M4（已完成）**：实现 `src/sentinel/checks/toolchains.py`（`CheckToolchainAdapter` + `PythonToolchain` / `NodeTSToolchain` / `GoToolchain` + `--toolchain` CLI 参数）、`test_synthesizer.py` 语言测试模板注册表及 `docs/validation.md` 多语言离线镜像指南。
+- **M2 + P3（已完成）**：落地通用密钥扫描 + 34 条跨语言 `.scm` 声明式规则包（Tier A：TS/JS/TSX、Go、Java、Rust；Tier B：C/C++、C#、Ruby、PHP）+ `conventions.select_rule_templates()` 12 语言清单注入 + `PolyglotLSPBridge` 只读 MCP 路由。
+- **M3 + P3（已完成）**：扩展 `sentinel.harness.aacr_eval` 支持 `--languages` 与分语言指标汇总，新增 `benchmarks/aacr-polyglot-sample.json`（12 样本覆盖 8 语言）及 `aacr-polyglot-replay.json` 并接入 `.github/workflows/ci.yml` 门禁。
+- **M4 + P1 + P2（已完成）**：落地 `Dockerfile.checks.{node,go,rust,java}`、`src/sentinel/checks/toolchains.py`（Python / Node-TS / Go / Rust / Java）、`src/sentinel/checks/lockfile_audit.py`（纯静态 `package-lock.json` / `go.sum` / `Cargo.lock` / `pom.xml` CVE 审计）、多语言容器动态沙箱（Python / Go / Node）及 `docs/validation.md` 指南。

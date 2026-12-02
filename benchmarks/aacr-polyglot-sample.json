@@ -144,5 +144,85 @@
       "domain/math.rs": "pub fn clamp_pct(v: i32) -> i32 {\n    v.clamp(0, 100)\n}\n"
     },
     "ground_truth": []
+  },
+  {
+    "id": "aacr-c-01-strcpy",
+    "repo": "sample/c-parser",
+    "language": "c",
+    "diff": "diff --git a/src/copy.c b/src/copy.c\n--- a/src/copy.c\n+++ b/src/copy.c\n@@ -1,3 +1,3 @@\n void copy_name(char *dst, const char *src) {\n-    snprintf(dst, 64, \"%s\", src);\n+    strcpy(dst, src);\n }\n",
+    "base_files": {
+      "src/copy.c": "void copy_name(char *dst, const char *src) {\n    snprintf(dst, 64, \"%s\", src);\n}\n"
+    },
+    "head_files": {
+      "src/copy.c": "void copy_name(char *dst, const char *src) {\n    strcpy(dst, src);\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "src/copy.c",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "Unbounded strcpy risks buffer overflow"
+      }
+    ]
+  },
+  {
+    "id": "aacr-cs-01-sql-concat",
+    "repo": "sample/cs-users",
+    "language": "csharp",
+    "diff": "diff --git a/Controllers/UsersController.cs b/Controllers/UsersController.cs\n--- a/Controllers/UsersController.cs\n+++ b/Controllers/UsersController.cs\n@@ -1,5 +1,5 @@\n public class UsersController {\n   public void Find(string id, SqlConnection conn) {\n-    var cmd = new SqlCommand(\"SELECT * FROM users\", conn);\n+    var cmd = new SqlCommand(\"SELECT * FROM users WHERE id=\" + id, conn);\n   }\n }\n",
+    "base_files": {
+      "Controllers/UsersController.cs": "public class UsersController {\n  public void Find(string id, SqlConnection conn) {\n    var cmd = new SqlCommand(\"SELECT * FROM users\", conn);\n  }\n}\n"
+    },
+    "head_files": {
+      "Controllers/UsersController.cs": "public class UsersController {\n  public void Find(string id, SqlConnection conn) {\n    var cmd = new SqlCommand(\"SELECT * FROM users WHERE id=\" + id, conn);\n  }\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "Controllers/UsersController.cs",
+        "line": 3,
+        "category": "SECURITY",
+        "description": "SQL injection via concatenated SqlCommand query"
+      }
+    ]
+  },
+  {
+    "id": "aacr-rb-01-yaml-load",
+    "repo": "sample/rb-config",
+    "language": "ruby",
+    "diff": "diff --git a/app/controllers/config_controller.rb b/app/controllers/config_controller.rb\n--- a/app/controllers/config_controller.rb\n+++ b/app/controllers/config_controller.rb\n@@ -1,3 +1,3 @@\n def parse_config(raw)\n-  YAML.safe_load(raw)\n+  YAML.load(raw)\n end\n",
+    "base_files": {
+      "app/controllers/config_controller.rb": "def parse_config(raw)\n  YAML.safe_load(raw)\nend\n"
+    },
+    "head_files": {
+      "app/controllers/config_controller.rb": "def parse_config(raw)\n  YAML.load(raw)\nend\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "app/controllers/config_controller.rb",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "Unsafe YAML.load deserialization"
+      }
+    ]
+  },
+  {
+    "id": "aacr-php-01-shell-exec",
+    "repo": "sample/php-exec",
+    "language": "php",
+    "diff": "diff --git a/api/run.php b/api/run.php\n--- a/api/run.php\n+++ b/api/run.php\n@@ -1,4 +1,4 @@\n <?php\n function run_job($cmd) {\n-    return escapeshellarg($cmd);\n+    return shell_exec($cmd);\n }\n",
+    "base_files": {
+      "api/run.php": "<?php\nfunction run_job($cmd) {\n    return escapeshellarg($cmd);\n}\n"
+    },
+    "head_files": {
+      "api/run.php": "<?php\nfunction run_job($cmd) {\n    return shell_exec($cmd);\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "api/run.php",
+        "line": 3,
+        "category": "SECURITY",
+        "description": "OS command injection via shell_exec($cmd)"
+      }
+    ]
   }
 ]
