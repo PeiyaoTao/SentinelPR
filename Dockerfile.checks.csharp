@@ -1,0 +1,16 @@
+# Hardened offline C#/.NET 8 check and sandbox image.
+# Pre-warms a minimal .NET 8 console project and NuGet package cache for offline execution.
+FROM mcr.microsoft.com/dotnet/sdk:8.0
+RUN mkdir -p /opt/sentinel-csharp-repro /opt/nuget \
+    && printf '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>\n' > /opt/sentinel-csharp-repro/SentinelRepro.csproj \
+    && printf 'Console.WriteLine("ok");\n' > /opt/sentinel-csharp-repro/Program.cs \
+    && DOTNET_CLI_HOME=/tmp NUGET_PACKAGES=/opt/nuget dotnet build /opt/sentinel-csharp-repro --nologo \
+    && chmod -R a+rX /opt/sentinel-csharp-repro /opt/nuget
+ENV HOME=/tmp \
+    DOTNET_CLI_HOME=/tmp \
+    NUGET_PACKAGES=/opt/nuget \
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 \
+    DOTNET_NOLOGO=1 \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1
+WORKDIR /tmp
+USER 65534:65534

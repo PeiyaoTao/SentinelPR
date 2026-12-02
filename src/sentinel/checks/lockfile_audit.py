@@ -18,12 +18,17 @@ _MAX_LOCKFILE_BYTES = 8_000_000
 _MAX_OSV_RESPONSE_BYTES = 2_000_000
 _GO_SUM_VERSION_RE = re.compile(r"^([^\s]+)\s+([^\s/]+?)(?:/go\.mod)?\s+h1:")
 _UNRESOLVED_PROP_RE = re.compile(r"\$\{[^}]+\}")
+_GEMFILE_SPEC_RE = re.compile(r"^ {4}([A-Za-z0-9][A-Za-z0-9._-]*)\s+\((\d[^)\s-]*)(?:-[^)\s]+)?\)$")
 
 _ECOSYSTEM_CONFIG = {
     "npm": ("package-lock.json", "npm"),
     "go": ("go.sum", "Go"),
     "cargo": ("Cargo.lock", "crates.io"),
     "maven": ("pom.xml", "Maven"),
+    "rubygems": ("Gemfile.lock", "RubyGems"),
+    "packagist": ("composer.lock", "Packagist"),
+    "nuget": ("packages.lock.json", "NuGet"),
+    "cpp": ("conan.lock", "ConanCenter"),
 }
 
 
@@ -175,6 +180,125 @@ def parse_maven_pom(path: Path) -> tuple[list[PinnedPackage], list[str]]:
     return sorted(pins.values(), key=lambda p: (p.name, p.version)), unresolved
 
 
+def parse_gemfile_lock(path: Path) -> list[PinnedPackage]:
+    """Parse Bundler Gemfile.lock specs into deduplicated RubyGems pins."""
+    pins: dict[tuple[str, str], PinnedPackage] = {}
+    in_specs = False
+    for raw_line in _read_bounded_text(path).splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            in_specs = False
+            continue
+        if not raw_line.startswith(" "):
+            in_specs = False
+            continue
+        if raw_line == "  specs:":
+            in_specs = True
+            continue
+        if in_specs:
+            match = _GEMFILE_SPEC_RE.match(raw_line)
+            if match:
+                name, version = match.groups()
+                pins[(name, version)] = PinnedPackage(ecosystem="RubyGems", name=name, version=version)
+    return sorted(pins.values(), key=lambda p: (p.name, p.version))
+
+
+def parse_composer_lock(path: Path) -> list[PinnedPackage]:
+    """Parse PHP composer.lock packages and packages-dev into Packagist pins."""
+    data = json.loads(_read_bounded_text(path))
+    if not isinstance(data, dict):
+        raise ValueError("composer.lock must be a JSON object")
+    pins: dict[tuple[str, str], PinnedPackage] = {}
+    for section in ("packages", "packages-dev"):
+        entries = data.get(section, [])
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            name = str(entry.get("name", "")).strip()
+            version = str(entry.get("version", "")).strip().lstrip("v")
+            if name and version and not version.startswith("dev-"):
+                pins[(name, version)] = PinnedPackage(ecosystem="Packagist", name=name, version=version)
+    return sorted(pins.values(), key=lambda p: (p.name, p.version))
+
+
+def parse_nuget_packages_lock(path: Path) -> list[PinnedPackage]:
+    """Parse NuGet packages.lock.json resolved dependency graph."""
+    data = json.loads(_read_bounded_text(path))
+    if not isinstance(data, dict):
+        raise ValueError("packages.lock.json must be a JSON object")
+    pins: dict[tuple[str, str], PinnedPackage] = {}
+    deps_by_tfm = data.get("dependencies", {})
+    if isinstance(deps_by_tfm, dict):
+        for tfm_deps in deps_by_tfm.values():
+            if not isinstance(tfm_deps, dict):
+                continue
+            for pkg_name, meta in tfm_deps.items():
+                if not isinstance(meta, dict):
+                    continue
+                resolved = str(meta.get("resolved", "")).strip()
+                name = str(pkg_name).strip()
+                if name and resolved:
+                    pins[(name, resolved)] = PinnedPackage(ecosystem="NuGet", name=name, version=resolved)
+    return sorted(pins.values(), key=lambda p: (p.name, p.version))
+
+
+def parse_conan_lock(path: Path) -> list[PinnedPackage]:
+    """Parse Conan v1/v2 conan.lock references into exact ConanCenter pins."""
+    data = json.loads(_read_bounded_text(path))
+    if not isinstance(data, dict):
+        raise ValueError("conan.lock must be a JSON object")
+    pins: dict[tuple[str, str], PinnedPackage] = {}
+
+    def _add_ref(ref_str: str) -> None:
+        base = ref_str.split("#", 1)[0].split("@", 1)[0].strip()
+        if "/" in base:
+            name, version = base.split("/", 1)
+            if name and version and not any(ch in version for ch in "[](),*"):
+                pins[(name, version)] = PinnedPackage(ecosystem="ConanCenter", name=name, version=version)
+
+    for key in ("requires", "build_requires", "python_requires"):
+        refs = data.get(key, [])
+        if isinstance(refs, list):
+            for item in refs:
+                if isinstance(item, str):
+                    _add_ref(item)
+
+    graph_lock = data.get("graph_lock", {})
+    if isinstance(graph_lock, dict):
+        nodes = graph_lock.get("nodes", {})
+        if isinstance(nodes, dict):
+            for node in nodes.values():
+                if isinstance(node, dict) and isinstance(node.get("ref"), str):
+                    _add_ref(node["ref"])
+
+    return sorted(pins.values(), key=lambda p: (p.name, p.version))
+
+
+def parse_vcpkg_manifest(path: Path) -> list[PinnedPackage]:
+    """Parse exact pinned package overrides from a C/C++ vcpkg.json manifest."""
+    data = json.loads(_read_bounded_text(path))
+    if not isinstance(data, dict):
+        raise ValueError("vcpkg.json must be a JSON object")
+    pins: dict[tuple[str, str], PinnedPackage] = {}
+    overrides = data.get("overrides", [])
+    if isinstance(overrides, list):
+        for entry in overrides:
+            if not isinstance(entry, dict):
+                continue
+            name = str(entry.get("name", "")).strip()
+            version = ""
+            for field in ("version", "version-string", "version-semver", "version-date"):
+                val = str(entry.get(field, "")).strip()
+                if val:
+                    version = val
+                    break
+            if name and version:
+                pins[(name, version)] = PinnedPackage(ecosystem="vcpkg", name=name, version=version)
+    return sorted(pins.values(), key=lambda p: (p.name, p.version))
+
+
 class LocalOSVDatabaseQuerier:
     """Air-gapped vulnerability matcher backed by a local JSON advisory snapshot."""
 
@@ -269,27 +393,42 @@ def audit_lockfile(
     timeout: int = 30,
 ) -> CheckResult:
     """Statically parse exact ecosystem pins and audit against local/opt-in OSV advisories."""
-    entry = _ECOSYSTEM_CONFIG.get(ecosystem.lower())
+    eco = ecosystem.lower()
+    entry = _ECOSYSTEM_CONFIG.get(eco)
     if entry is None:
         return CheckResult(name="dependencies", status="incomplete", summary=f"Unsupported static lockfile ecosystem: {ecosystem}.")
 
     lock_name, _ = entry
     lock_path = root / lock_name
+    if eco == "cpp" and (not lock_path.is_file() or not lock_path.resolve().is_relative_to(root.resolve())):
+        vcpkg_path = root / "vcpkg.json"
+        if vcpkg_path.is_file() and vcpkg_path.resolve().is_relative_to(root.resolve()):
+            lock_name = "vcpkg.json"
+            lock_path = vcpkg_path
     if not lock_path.is_file() or not lock_path.resolve().is_relative_to(root.resolve()):
+        hint = "conan.lock or vcpkg.json" if eco == "cpp" else lock_name
         return CheckResult(
             name="dependencies",
             status="incomplete",
-            summary=f"A {lock_name} file is required for {ecosystem} dependency auditing; host package managers are never executed.",
+            summary=f"A {hint} file is required for {ecosystem} dependency auditing; host package managers are never executed.",
         )
 
     unresolved: list[str] = []
     try:
-        if ecosystem.lower() == "npm":
+        if eco == "npm":
             packages = parse_npm_lockfile(lock_path)
-        elif ecosystem.lower() == "go":
+        elif eco == "go":
             packages = parse_go_sum(lock_path)
-        elif ecosystem.lower() == "cargo":
+        elif eco == "cargo":
             packages = parse_cargo_lock(lock_path)
+        elif eco == "rubygems":
+            packages = parse_gemfile_lock(lock_path)
+        elif eco == "packagist":
+            packages = parse_composer_lock(lock_path)
+        elif eco == "nuget":
+            packages = parse_nuget_packages_lock(lock_path)
+        elif eco == "cpp":
+            packages = parse_vcpkg_manifest(lock_path) if lock_name == "vcpkg.json" else parse_conan_lock(lock_path)
         else:
             packages, unresolved = parse_maven_pom(lock_path)
     except (OSError, ValueError, ET.ParseError) as error:

@@ -22,9 +22,28 @@ _GO_BOOTSTRAP = (
     "cd /tmp/project && "
     'exec "$@"'
 )
+_JAVA_BOOTSTRAP = (
+    "mkdir -p /tmp/project && "
+    "tar -xf - -C /tmp/project && "
+    "(test -d /opt/m2 && cp -r /opt/m2 /tmp/m2 || true) && "
+    "cd /tmp/project && "
+    'exec "$@"'
+)
+_CSHARP_BOOTSTRAP = (
+    "mkdir -p /tmp/project /tmp/.local/share/NuGet/Migrations && "
+    "touch /tmp/.local/share/NuGet/Migrations/1 && "
+    "tar -xf - -C /tmp/project && "
+    "cd /tmp/project && "
+    'exec "$@"'
+)
 _TS_ERROR_RE = re.compile(r"^(.+?)\((\d+),\d+\):\s+error\s+(TS\d+):", re.MULTILINE)
 _GO_DIAG_RE = re.compile(r"^(?:\./)?(.+?\.go):(\d+)(?::\d+)?:\s+", re.MULTILINE)
 _JAVA_DIAG_RE = re.compile(r"^\[ERROR\]\s+(.+?\.java):\[(\d+),\d+\]", re.MULTILINE)
+_RUBY_DIAG_RE = re.compile(r"^(.+?\.rb):(\d+):", re.MULTILINE)
+_PHP_DIAG_RE = re.compile(r"\bin\s+(.+?\.php)\s+on line\s+(\d+)", re.MULTILINE)
+_CSHARP_DIAG_RE = re.compile(r"^(.+?\.cs)\((\d+),\d+\):\s+(?:error|warning)\s+(CS\d+):", re.MULTILINE)
+_CPP_CHECK_RE = re.compile(r"^(.+?):(\d+):([A-Za-z0-9_.-]+)$", re.MULTILINE)
+_CLANG_DIAG_RE = re.compile(r"^(.+?\.(?:c|h|cpp|cc|cxx|hpp|hh|hxx)):(\d+)(?::\d+)?:\s+(?:fatal )?error:", re.MULTILINE)
 
 
 class CheckToolchainAdapter(Protocol):
@@ -466,10 +485,10 @@ class JavaToolchain:
         self._querier = querier
 
     _COMMANDS = {
-        "lint": ["env", "HOME=/tmp", "mvn", "-B", "-o", "test-compile"],
-        "types": ["env", "HOME=/tmp", "mvn", "-B", "-o", "test-compile"],
-        "tests": ["env", "HOME=/tmp", "mvn", "-B", "-o", "test"],
-        "build": ["env", "HOME=/tmp", "mvn", "-B", "-o", "package", "-DskipTests"],
+        "lint": ["env", "HOME=/tmp", "mvn", "-B", "-o", "-Dmaven.repo.local=/tmp/m2", "test-compile"],
+        "types": ["env", "HOME=/tmp", "mvn", "-B", "-o", "-Dmaven.repo.local=/tmp/m2", "test-compile"],
+        "tests": ["env", "HOME=/tmp", "mvn", "-B", "-o", "-Dmaven.repo.local=/tmp/m2", "test"],
+        "build": ["env", "HOME=/tmp", "mvn", "-B", "-o", "-Dmaven.repo.local=/tmp/m2", "package", "-DskipTests"],
     }
 
     def detect(self, root: Path) -> bool:
@@ -497,7 +516,7 @@ class JavaToolchain:
         res = active_runner.run(
             image=image,
             files=root,
-            command=["-c", _SH_BOOTSTRAP, "sentinel-java", *self._COMMANDS[name]],
+            command=["-c", _JAVA_BOOTSTRAP, "sentinel-java", *self._COMMANDS[name]],
             timeout=timeout,
             entrypoint="sh",
             memory="2g",
@@ -541,12 +560,454 @@ class JavaToolchain:
         return audit_lockfile(root, ecosystem="maven", querier=self._querier, timeout=timeout)
 
 
+class RubyToolchain:
+    """Offline container toolchain for Ruby projects (ruby -wc syntax/warnings and test runner)."""
+
+    name = "ruby"
+
+    def __init__(self, querier: Optional[VulnerabilityQuerier] = None):
+        self._querier = querier
+
+    _COMMANDS = {
+        "lint": [
+            "env",
+            "HOME=/tmp",
+            "ruby",
+            "-e",
+            'exit(Dir.glob("**/*.rb").sort.all? { |f| system("ruby", "-wc", f) } ? 0 : 1)',
+        ],
+        "types": [
+            "env",
+            "HOME=/tmp",
+            "ruby",
+            "-e",
+            'exit(Dir.glob("**/*.rb").sort.all? { |f| system("ruby", "-c", f) } ? 0 : 1)',
+        ],
+        "build": [
+            "env",
+            "HOME=/tmp",
+            "ruby",
+            "-e",
+            'exit(Dir.glob("**/*.rb").sort.all? { |f| system("ruby", "-c", f) } ? 0 : 1)',
+        ],
+        "tests": [
+            "env",
+            "HOME=/tmp",
+            "ruby",
+            "-e",
+            'files = (Dir.glob("{test,spec}/**/*_{test,spec}.rb") + Dir.glob("*_{test,spec}.rb") + Dir.glob("{test,spec}/**/test_*.rb")).uniq.sort; puts("SENTINEL_NO_TESTS") || exit(0) if files.empty?; exit(files.all? { |f| system("ruby", "-Ilib:test:spec", f) } ? 0 : 1)',
+        ],
+    }
+
+    def detect(self, root: Path) -> bool:
+        return any((root / marker).is_file() for marker in ("Gemfile", "Gemfile.lock", "Rakefile")) or any(
+            root.glob("*.gemspec")
+        )
+
+    def default_image(self) -> str:
+        return "sentinel-checks-ruby:local"
+
+    def run_container_check(
+        self,
+        name: CheckName,
+        root: Path,
+        image: str,
+        timeout: int,
+        requirements: str,
+        runner: Optional[ContainerRunner],
+    ) -> CheckResult:
+        active_runner = runner or DockerContainerRunner()
+        res = active_runner.run(
+            image=image,
+            files=root,
+            command=["-c", _SH_BOOTSTRAP, "sentinel-ruby", *self._COMMANDS[name]],
+            timeout=timeout,
+            entrypoint="sh",
+            memory="1g",
+            cpus="1",
+            max_output_bytes=1_000_000,
+        )
+        guarded = _common_container_guard(name, res)
+        if guarded is not None:
+            return guarded
+        text = res.stdout.decode("utf-8", errors="replace")
+        if name == "tests" and "SENTINEL_NO_TESTS" in text:
+            return CheckResult(name=name, status="incomplete", summary="No Ruby test files found in repository.")
+        if res.returncode == 0:
+            return CheckResult(name=name, status="passed", summary="Ruby tool completed successfully in an offline container.")
+
+        if name in {"lint", "types"}:
+            issues = [
+                CheckIssue(rule=f"ruby-{name}", message="Ruby diagnostic; run ruby -wc locally for details.", path=path, line=int(line))
+                for raw_path, line in _RUBY_DIAG_RE.findall(text)
+                if (path := _safe_rel_path(raw_path)) is not None
+            ]
+            return CheckResult(
+                name=name,
+                status="failed",
+                summary=f"Ruby {name} reported diagnostics. Run ruby -wc locally for details; raw output is withheld.",
+                issues=issues,
+            )
+        if name == "tests":
+            return CheckResult(
+                name=name,
+                status="failed",
+                summary="The Ruby test suite reported failures. Raw test output is withheld to protect credentials.",
+            )
+        if name == "build":
+            return CheckResult(
+                name=name,
+                status="failed",
+                summary="The Ruby project failed syntax verification in the prepared offline container.",
+            )
+        return CheckResult(name=name, status="error", summary=f"Ruby check exited with code {res.returncode}.")
+
+    def audit_dependencies(self, root: Path, requirements: str, timeout: int) -> CheckResult:
+        return audit_lockfile(root, ecosystem="rubygems", querier=self._querier, timeout=timeout)
+
+
+class PhpToolchain:
+    """Offline container toolchain for PHP projects (php -l and standalone/phpunit tests)."""
+
+    name = "php"
+
+    def __init__(self, querier: Optional[VulnerabilityQuerier] = None):
+        self._querier = querier
+
+    _LINT_SCRIPT = (
+        '$it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(".")); '
+        "$rc = 0; "
+        "foreach ($it as $f) { "
+        '$p = $f->getPathname(); '
+        'if (substr($p, -4) !== ".php" || strpos($p, "/vendor/") !== false) continue; '
+        'exec("php -l " . escapeshellarg($p) . " 2>&1", $out, $code); '
+        'if ($code !== 0) { echo implode("\n", $out) . "\n"; $rc = 1; } '
+        "$out = []; "
+        "} exit($rc);"
+    )
+    _TEST_SCRIPT = (
+        'if (is_file("vendor/bin/phpunit")) { passthru("php vendor/bin/phpunit", $rc); exit($rc); } '
+        '$it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(".")); '
+        "$tests = []; "
+        "foreach ($it as $f) { "
+        '$p = $f->getPathname(); '
+        '$b = basename($p); '
+        'if (substr($b, -8) === "Test.php" || strncmp($b, "test_", 5) === 0) $tests[] = $p; '
+        "} sort($tests); "
+        'if (!$tests) { echo "SENTINEL_NO_TESTS\n"; exit(0); } '
+        "$rc = 0; "
+        "foreach ($tests as $t) { "
+        'passthru("php -d zend.assertions=1 -d assert.exception=1 " . escapeshellarg($t), $c); '
+        "if ($c !== 0) $rc = 1; "
+        "} exit($rc);"
+    )
+
+    _COMMANDS = {
+        "lint": ["env", "HOME=/tmp", "php", "-r", _LINT_SCRIPT],
+        "types": ["env", "HOME=/tmp", "php", "-r", _LINT_SCRIPT],
+        "build": ["env", "HOME=/tmp", "php", "-r", _LINT_SCRIPT],
+        "tests": ["env", "HOME=/tmp", "php", "-r", _TEST_SCRIPT],
+    }
+
+    def detect(self, root: Path) -> bool:
+        return any((root / marker).is_file() for marker in ("composer.json", "composer.lock"))
+
+    def default_image(self) -> str:
+        return "sentinel-checks-php:local"
+
+    def run_container_check(
+        self,
+        name: CheckName,
+        root: Path,
+        image: str,
+        timeout: int,
+        requirements: str,
+        runner: Optional[ContainerRunner],
+    ) -> CheckResult:
+        active_runner = runner or DockerContainerRunner()
+        res = active_runner.run(
+            image=image,
+            files=root,
+            command=["-c", _SH_BOOTSTRAP, "sentinel-php", *self._COMMANDS[name]],
+            timeout=timeout,
+            entrypoint="sh",
+            memory="1g",
+            cpus="1",
+            max_output_bytes=1_000_000,
+        )
+        guarded = _common_container_guard(name, res)
+        if guarded is not None:
+            return guarded
+        text = res.stdout.decode("utf-8", errors="replace")
+        if name == "tests" and "SENTINEL_NO_TESTS" in text:
+            return CheckResult(name=name, status="incomplete", summary="No PHP test files found in repository.")
+        if res.returncode == 0:
+            return CheckResult(name=name, status="passed", summary="PHP tool completed successfully in an offline container.")
+
+        if name in {"lint", "types"}:
+            issues = [
+                CheckIssue(rule="php-lint", message="PHP diagnostic; run php -l locally for details.", path=path, line=int(line))
+                for raw_path, line in _PHP_DIAG_RE.findall(text)
+                if (path := _safe_rel_path(raw_path)) is not None
+            ]
+            return CheckResult(
+                name=name,
+                status="failed",
+                summary=f"PHP {name} reported diagnostics. Run php -l locally for details; raw output is withheld.",
+                issues=issues,
+            )
+        if name == "tests":
+            return CheckResult(
+                name=name,
+                status="failed",
+                summary="The PHP test suite reported failures. Raw test output is withheld to protect credentials.",
+            )
+        if name == "build":
+            return CheckResult(
+                name=name,
+                status="failed",
+                summary="The PHP project failed syntax verification in the prepared offline container.",
+            )
+        return CheckResult(name=name, status="error", summary=f"PHP check exited with code {res.returncode}.")
+
+    def audit_dependencies(self, root: Path, requirements: str, timeout: int) -> CheckResult:
+        return audit_lockfile(root, ecosystem="packagist", querier=self._querier, timeout=timeout)
+
+
+class CSharpToolchain:
+    """Offline container toolchain for C# / .NET projects (dotnet build & dotnet test)."""
+
+    name = "csharp"
+
+    def __init__(self, querier: Optional[VulnerabilityQuerier] = None):
+        self._querier = querier
+
+    _ENV_ARGS = (
+        "env",
+        "HOME=/tmp",
+        "DOTNET_CLI_HOME=/tmp",
+        "NUGET_PACKAGES=/opt/nuget",
+        "DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1",
+        "DOTNET_NOLOGO=1",
+        "DOTNET_CLI_TELEMETRY_OPTOUT=1",
+    )
+    _COMMANDS = {
+        "lint": [*_ENV_ARGS, "dotnet", "build", "--nologo", "--source", "/opt/nuget"],
+        "types": [*_ENV_ARGS, "dotnet", "build", "--nologo", "--source", "/opt/nuget"],
+        "build": [*_ENV_ARGS, "dotnet", "build", "--nologo", "--source", "/opt/nuget"],
+        "tests": [*_ENV_ARGS, "dotnet", "test", "--nologo", "-p:RestoreSources=/opt/nuget"],
+    }
+
+    def detect(self, root: Path) -> bool:
+        return any(root.glob("*.csproj")) or any(root.glob("*.sln")) or (root / "Directory.Build.props").is_file()
+
+    def default_image(self) -> str:
+        return "sentinel-checks-csharp:local"
+
+    def run_container_check(
+        self,
+        name: CheckName,
+        root: Path,
+        image: str,
+        timeout: int,
+        requirements: str,
+        runner: Optional[ContainerRunner],
+    ) -> CheckResult:
+        active_runner = runner or DockerContainerRunner()
+        res = active_runner.run(
+            image=image,
+            files=root,
+            command=["-c", _CSHARP_BOOTSTRAP, "sentinel-csharp", *self._COMMANDS[name]],
+            timeout=timeout,
+            entrypoint="sh",
+            memory="2g",
+            cpus="1",
+            max_output_bytes=1_000_000,
+            tmp_exec=True,
+        )
+        guarded = _common_container_guard(name, res)
+        if guarded is not None:
+            return guarded
+        text = res.stdout.decode("utf-8", errors="replace")
+        if res.returncode != 0 and any(code in text for code in ("NU1004", "NU1101", "NU1301", "NETSDK1004")):
+            return CheckResult(
+                name=name,
+                status="incomplete",
+                summary="Required NuGet packages or restore assets are unavailable in the prepared offline container.",
+            )
+        if name == "tests" and (
+            "No test is available" in text
+            or "No test matches" in text
+            or "does not have a test adapter" in text
+        ):
+            return CheckResult(name=name, status="incomplete", summary="No .NET test cases were discovered in repository.")
+        if res.returncode == 0:
+            return CheckResult(name=name, status="passed", summary="C# .NET tool completed successfully in an offline container.")
+
+        if name in {"lint", "types"}:
+            issues = [
+                CheckIssue(rule=rule, message="C# compiler diagnostic; run dotnet build locally for details.", path=path, line=int(line))
+                for raw_path, line, rule in _CSHARP_DIAG_RE.findall(text)
+                if (path := _safe_rel_path(raw_path)) is not None
+            ]
+            return CheckResult(
+                name=name,
+                status="failed",
+                summary=f".NET {name} reported diagnostics. Run dotnet build locally for details; raw output is withheld.",
+                issues=issues,
+            )
+        if name == "tests":
+            return CheckResult(
+                name=name,
+                status="failed",
+                summary="The .NET test suite reported failures. Raw test output is withheld to protect credentials.",
+            )
+        if name == "build":
+            return CheckResult(
+                name=name,
+                status="failed",
+                summary="The C# project failed to build in the prepared offline container.",
+            )
+        return CheckResult(name=name, status="error", summary=f"C# check exited with code {res.returncode}.")
+
+    def audit_dependencies(self, root: Path, requirements: str, timeout: int) -> CheckResult:
+        return audit_lockfile(root, ecosystem="nuget", querier=self._querier, timeout=timeout)
+
+
+class CppToolchain:
+    """Offline container toolchain for C/C++ projects (cppcheck, clang syntax check, cmake/ctest/make)."""
+
+    name = "cpp"
+
+    def __init__(self, querier: Optional[VulnerabilityQuerier] = None):
+        self._querier = querier
+
+    _TYPES_CMD = (
+        "rc=0; "
+        'for f in $(find . -type f \\( -name "*.c" -o -name "*.cpp" -o -name "*.cc" -o -name "*.cxx" \\) | sort); do '
+        'case "$f" in *.c) clang -fsyntax-only "$f" || rc=1 ;; *) clang++ -std=c++20 -fsyntax-only "$f" || rc=1 ;; esac; '
+        "done; exit $rc"
+    )
+    _BUILD_CMD = (
+        "if [ -f CMakeLists.txt ]; then cmake -S . -B /tmp/build && cmake --build /tmp/build; "
+        "elif [ -f Makefile ]; then make; "
+        'else echo "SENTINEL_NO_BUILD"; fi'
+    )
+    _TEST_CMD = (
+        "if [ -f CMakeLists.txt ]; then cmake -S . -B /tmp/build && cmake --build /tmp/build && ctest --test-dir /tmp/build --output-on-failure; "
+        "elif [ -f Makefile ]; then make test; "
+        'else echo "SENTINEL_NO_TESTS"; fi'
+    )
+
+    _COMMANDS = {
+        "lint": [
+            "env",
+            "HOME=/tmp",
+            "cppcheck",
+            "--enable=warning,performance,portability",
+            "--template={file}:{line}:{id}",
+            "--error-exitcode=1",
+            "--quiet",
+            ".",
+        ],
+        "types": ["env", "HOME=/tmp", "sh", "-c", _TYPES_CMD],
+        "build": ["env", "HOME=/tmp", "sh", "-c", _BUILD_CMD],
+        "tests": ["env", "HOME=/tmp", "sh", "-c", _TEST_CMD],
+    }
+
+    def detect(self, root: Path) -> bool:
+        return any(
+            (root / marker).is_file()
+            for marker in ("CMakeLists.txt", "conan.lock", "conanfile.txt", "conanfile.py", "vcpkg.json", "Makefile")
+        )
+
+    def default_image(self) -> str:
+        return "sentinel-checks-cpp:local"
+
+    def run_container_check(
+        self,
+        name: CheckName,
+        root: Path,
+        image: str,
+        timeout: int,
+        requirements: str,
+        runner: Optional[ContainerRunner],
+    ) -> CheckResult:
+        active_runner = runner or DockerContainerRunner()
+        res = active_runner.run(
+            image=image,
+            files=root,
+            command=["-c", _SH_BOOTSTRAP, "sentinel-cpp", *self._COMMANDS[name]],
+            timeout=timeout,
+            entrypoint="sh",
+            memory="2g",
+            cpus="1",
+            max_output_bytes=1_000_000,
+            tmp_exec=True,
+        )
+        guarded = _common_container_guard(name, res)
+        if guarded is not None:
+            return guarded
+        text = res.stdout.decode("utf-8", errors="replace")
+        if name == "build" and "SENTINEL_NO_BUILD" in text:
+            return CheckResult(name=name, status="incomplete", summary="No CMakeLists.txt or Makefile found for offline C/C++ build.")
+        if name == "tests" and ("SENTINEL_NO_TESTS" in text or "No tests were found" in text):
+            return CheckResult(name=name, status="incomplete", summary="No C/C++ CTest or Makefile test target found in repository.")
+        if res.returncode == 0:
+            return CheckResult(name=name, status="passed", summary="C/C++ tool completed successfully in an offline container.")
+
+        if name == "lint":
+            issues = [
+                CheckIssue(rule=rule, message="C/C++ static analysis diagnostic; run cppcheck locally for details.", path=path, line=int(line))
+                for raw_path, line, rule in _CPP_CHECK_RE.findall(text)
+                if (path := _safe_rel_path(raw_path)) is not None
+            ]
+            return CheckResult(
+                name=name,
+                status="failed",
+                summary="C/C++ static analysis reported diagnostics. Run cppcheck locally for details; raw output is withheld.",
+                issues=issues,
+            )
+        if name == "types":
+            issues = [
+                CheckIssue(rule="clang-error", message="C/C++ compiler diagnostic; run clang locally for details.", path=path, line=int(line))
+                for raw_path, line in _CLANG_DIAG_RE.findall(text)
+                if (path := _safe_rel_path(raw_path)) is not None
+            ]
+            return CheckResult(
+                name=name,
+                status="failed",
+                summary="C/C++ syntax/type check reported diagnostics. Run clang locally for details; raw output is withheld.",
+                issues=issues,
+            )
+        if name == "tests":
+            return CheckResult(
+                name=name,
+                status="failed",
+                summary="The C/C++ test suite reported failures. Raw test output is withheld to protect credentials.",
+            )
+        if name == "build":
+            return CheckResult(
+                name=name,
+                status="failed",
+                summary="The C/C++ project failed to build in the prepared offline container.",
+            )
+        return CheckResult(name=name, status="error", summary=f"C/C++ check exited with code {res.returncode}.")
+
+    def audit_dependencies(self, root: Path, requirements: str, timeout: int) -> CheckResult:
+        return audit_lockfile(root, ecosystem="cpp", querier=self._querier, timeout=timeout)
+
+
 _TOOLCHAINS: dict[str, CheckToolchainAdapter] = {
     "python": PythonToolchain(),
     "node": NodeTSToolchain(),
     "go": GoToolchain(),
     "rust": RustToolchain(),
     "java": JavaToolchain(),
+    "ruby": RubyToolchain(),
+    "php": PhpToolchain(),
+    "csharp": CSharpToolchain(),
+    "cpp": CppToolchain(),
 }
 
 
@@ -563,7 +1024,11 @@ def detect_toolchain(root: Path, *, explicit: Optional[str] = None) -> CheckTool
         _TOOLCHAINS["go"],
         _TOOLCHAINS["rust"],
         _TOOLCHAINS["java"],
+        _TOOLCHAINS["csharp"],
+        _TOOLCHAINS["ruby"],
+        _TOOLCHAINS["php"],
         _TOOLCHAINS["node"],
+        _TOOLCHAINS["cpp"],
     ):
         if candidate.detect(root):
             return candidate
