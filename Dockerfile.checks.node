@@ -1,0 +1,12 @@
+# Hardened offline Node/TypeScript check image.
+# Dependencies and tools are prepared at image build time; target code runs under --network=none.
+FROM node:20-alpine
+WORKDIR /opt/sentinel-node
+RUN npm install --no-audit --no-fund eslint@^8.57.0 typescript@^5.6.0 @typescript-eslint/parser@^8.0.0 @typescript-eslint/eslint-plugin@^8.0.0 \
+    && npm cache clean --force
+ENV PATH="/opt/sentinel-node/node_modules/.bin:${PATH}" \
+    NODE_PATH="/opt/sentinel-node/node_modules" \
+    HOME=/tmp \
+    CI=true
+WORKDIR /tmp
+USER 65534:65534

@@ -75,7 +75,7 @@ def main():
     parser.add_argument("--baseline", metavar="PATH", help="Compare repository quality findings with a saved baseline")
     parser.add_argument("--save-baseline", metavar="PATH", help="Save a complete repository quality review as a baseline")
     parser.add_argument("--checks", help="Comma-separated project checks or all: lint,types,tests,build,dependencies,secrets (requires --repo)")
-    parser.add_argument("--toolchain", choices=["auto", "python", "node", "go"], default="auto", help="Check toolchain adapter (default: auto)")
+    parser.add_argument("--toolchain", choices=["auto", "python", "node", "go", "rust", "java"], default="auto", help="Check toolchain adapter (default: auto)")
     parser.add_argument("--check-image", default="sentinel-checks:local", help="Prepared offline validation image")
     parser.add_argument("--check-timeout", type=int, default=300, help="Timeout in seconds per validation tool")
     parser.add_argument("--requirements", default="requirements-audit.txt", help="Pinned audit requirements path relative to the repository")
