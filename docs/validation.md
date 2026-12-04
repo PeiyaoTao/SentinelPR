@@ -22,7 +22,7 @@ docker build -f Dockerfile.checks.cpp -t sentinel-checks-cpp:local .
 python -m sentinel.cli --repo . --provider heuristics --checks all --markdown review.md --sarif review.sarif
 ```
 
-The repository ships 19 hardened offline images (`Dockerfile.checks` plus `Dockerfile.checks.{node,go,rust,java,kotlin,swift,scala,dart,elixir,zig,ruby,php,csharp,cpp,lua,shell,solidity,iac}`) covering all 26 registered languages/DSLs for offline checks and isolated reproduction sandboxes (`execute_test_script`). Extended adapters fail closed as `incomplete` when platform/external limits apply (e.g., Apple `UIKit`/`SwiftUI`/`AppKit` on Linux Swift containers, Flutter SDK imports in Dart, uncached Gradle/SBT builds, external Solidity imports, or Terraform/provider-dependent plans). Supply custom tags with `--check-image YOUR_IMAGE`; the runner never installs packages or runs `postinstall` hooks while executing the target.
+The repository ships 20 hardened offline images (`Dockerfile.checks`, `Dockerfile.checks.{node,go,rust,java,kotlin,swift,scala,dart,elixir,zig,ruby,php,csharp,cpp,lua,shell,solidity,iac}`, plus optional `Dockerfile.checks.flutter`) covering all 26 registered languages/DSLs for offline checks and isolated reproduction sandboxes (`execute_test_script`). Extended adapters fail closed as `incomplete` when platform/external limits apply (e.g., Apple `UIKit`/`SwiftUI`/`AppKit` on Linux Swift containers, Flutter SDK projects without `sentinel-checks-flutter:local`, uncached Gradle/SBT builds, external Solidity imports, or Terraform `plan`/live DB migrations). Supply custom tags with `--check-image YOUR_IMAGE`; the runner never installs packages or runs `postinstall` hooks while executing the target.
 
 ```sh
 python -m sentinel.cli --repo . --provider heuristics --checks dependencies,secrets
@@ -39,16 +39,16 @@ python -m sentinel.cli --repo /path/to/cpp-app --toolchain cpp --checks lint,typ
 
 | Check | Python (`python`) | Node / TS (`node`) | Go (`go`) | Rust (`rust`) | Java (`java`) | Ruby (`ruby`) | PHP (`php`) | C# (`csharp`) | C / C++ (`cpp`) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `lint` | Ruff | ESLint (`--format json`) | `go vet ./...` | `cargo clippy --offline` | `mvn -B -o test-compile` | `ruby -wc` | `php -l` | `dotnet build --source /opt/nuget` | `cppcheck` |
-| `types` | mypy | `tsc --noEmit` | `go build ./...` | `cargo check --offline` | `mvn -B -o test-compile` | `ruby -c` | `php -l` | `dotnet build --source /opt/nuget` | `clang/clang++ -fsyntax-only` |
-| `tests` | pytest | `npm test` (`CI=true`) | `go test -count=1 ./...` | `cargo test --offline` | `mvn -B -o test` | `ruby -Ilib:test:spec` | `phpunit` / standalone assertions | `dotnet test --source /opt/nuget` | `ctest` / `make test` |
-| `build` | `python -m build --no-isolation` | `tsc --noEmit` | `go build ./...` | `cargo build --offline` | `mvn -B -o package -DskipTests` | `ruby -c` | `php -l` | `dotnet build --source /opt/nuget` | `cmake --build` / `make` |
+| `lint` | Ruff | ESLint (`--format json`) | `go vet ./...` | `cargo clippy --offline` | `mvn -B -o` / `gradle --offline` | `ruby -wc` | `php -l` | `dotnet build --source /opt/nuget` | `cppcheck` |
+| `types` | mypy | `tsc` / `vue-tsc` / `svelte-check` | `go build ./...` | `cargo check --offline` | `mvn -B -o` / `gradle --offline` | `ruby -c` | `php -l` | `dotnet build --source /opt/nuget` | `clang/clang++ -fsyntax-only` |
+| `tests` | pytest | `npm test` (`CI=true`) | `go test -count=1 ./...` | `cargo test --offline` | `mvn -B -o test` / `gradle --offline test` | `ruby -Ilib:test:spec` | `phpunit` / standalone assertions | `dotnet test --source /opt/nuget` | `ctest` / `meson test` / `make test` |
+| `build` | `python -m build --no-isolation` | `tsc` / `vue-tsc` / `svelte-check` | `go build ./...` | `cargo build --offline` | `mvn -B -o package` / `gradle --offline assemble` | `ruby -c` | `php -l` | `dotnet build --source /opt/nuget` | `cmake` / `meson+ninja` / `make` |
 | `dependencies` | `pip-audit` | Static `package-lock.json` → OSV | Static `go.sum` → OSV | Static `Cargo.lock` → OSV | Static `pom.xml` → OSV | Static `Gemfile.lock` → OSV | Static `composer.lock` → OSV | Static `packages.lock.json` → OSV | Static `conan.lock` / `vcpkg.json` → OSV |
 | `secrets` | Universal | Universal | Universal | Universal | Universal | Universal | Universal | Universal | Universal |
 
 Extended toolchains (`kotlin`, `swift`, `scala`, `dart`, `elixir`, `zig`, `lua`, `shell`, `solidity`, `iac`):
-- Compilers / linters in offline containers: `kotlinc`, `swift build` / `swiftc` (non-Apple SDK targets), `scalac` (with SBT `build.sbt` fail-closed boundary), `dart analyze` / `dart test` (non-Flutter CLI/server targets), `mix` / `elixirc`, `zig ast-check` / `zig build` / `zig test`, `luac -p` / `lua`, `shellcheck` / `bash -n`, `solcjs`, and `sqlite3 :memory:` / `Dockerfile` `FROM` validation.
-- Pure-static lockfile CVE parsers also cover `gradle.lockfile` (`Maven`), `Package.resolved` (`SwiftURL`), `pubspec.lock` (`Pub`), and `mix.lock` (`Hex`).
+- Compilers / linters in offline containers: `kotlinc` + JUnit 5 / Gradle offline, `swift build` / `swiftc` (non-Apple SDK targets), `scalac` + JUnit 5 (with SBT `build.sbt` fail-closed boundary), `dart analyze` / `dart test` (or `flutter analyze` / `flutter test --no-pub` with optional `Dockerfile.checks.flutter`), `mix` / `elixirc`, `zig ast-check` / `zig build` / `zig test`, `luac -p` / `lua`, `shellcheck` / `bash -n`, Foundry `forge build`/`forge test --offline` + `solcjs`, and `hadolint` + `tflint` + `sqlfluff` (ANSI/PostgreSQL/MySQL).
+- Pure-static lockfile CVE parsers also cover `gradle.lockfile` (`Maven`), `Package.resolved` (`SwiftURL`), `pubspec.lock` (`Pub`), `mix.lock` (`Hex`), and `build.zig.zon` (`Zig`).
 
 ## Execution boundaries
 

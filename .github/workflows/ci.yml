@@ -55,3 +55,7 @@ jobs:
       - name: AACR-Bench Polyglot PR sample replay gate
         run: |
           python -m sentinel.harness.aacr_eval --dataset benchmarks/aacr-polyglot-sample.json --responses benchmarks/aacr-polyglot-replay.json --languages all --output sentinel-artifacts/aacr-polyglot-ci.json
+
+      - name: AACR-Bench Extended 14-Language PR replay gate
+        run: |
+          python -m sentinel.harness.aacr_eval --dataset benchmarks/aacr-polyglot-extended-sample.json --responses benchmarks/aacr-polyglot-extended-replay.json --languages all --output sentinel-artifacts/aacr-polyglot-ext-ci.json

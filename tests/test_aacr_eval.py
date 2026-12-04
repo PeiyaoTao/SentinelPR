@@ -84,3 +84,15 @@ def test_aacr_polyglot_evaluation_and_language_filtering(tmp_path, capsys):
     out = json.loads(current_path.read_text(encoding="utf-8"))
     assert out["comparison"]["regression_detected"] is False
     assert set(out["by_language"]) == {"c", "csharp", "go", "java", "php", "ruby", "rust", "typescript"}
+
+
+def test_aacr_extended_14_language_benchmark():
+    ext_cases = load_aacr_dataset("benchmarks/aacr-polyglot-extended-sample.json", languages={"all"})
+    assert len(ext_cases) == 14
+    responses = json.loads(Path("benchmarks/aacr-polyglot-extended-replay.json").read_text(encoding="utf-8"))
+    replay_result = evaluate(ext_cases, responses=responses)
+    assert replay_result["metrics"]["precision"] == 1.0
+    assert replay_result["metrics"]["recall"] == 1.0
+    assert replay_result["metrics"]["f1"] == 1.0
+    assert replay_result["metrics"]["incomplete_reviews"] == 0
+    assert len(replay_result["by_language"]) == 14

@@ -1,0 +1,285 @@
+[
+  {
+    "id": "aacr-ext-kt-01-cmd",
+    "repo": "sample/kt-exec",
+    "language": "kotlin",
+    "diff": "diff --git a/src/Runner.kt b/src/Runner.kt\n--- a/src/Runner.kt\n+++ b/src/Runner.kt\n@@ -1,3 +1,3 @@\n fun runTask(arg: String) {\n-    println(arg)\n+    ProcessBuilder(\"sh\", \"-c\", arg).start()\n }\n",
+    "base_files": {
+      "src/Runner.kt": "fun runTask(arg: String) {\n    println(arg)\n}\n"
+    },
+    "head_files": {
+      "src/Runner.kt": "fun runTask(arg: String) {\n    ProcessBuilder(\"sh\", \"-c\", arg).start()\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "src/Runner.kt",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "Command execution via ProcessBuilder with dynamic argument"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ext-swift-01-cmd",
+    "repo": "sample/swift-cli",
+    "language": "swift",
+    "diff": "diff --git a/Sources/Runner.swift b/Sources/Runner.swift\n--- a/Sources/Runner.swift\n+++ b/Sources/Runner.swift\n@@ -1,3 +1,3 @@\n func runTask(_ cmd: String) {\n-    print(cmd)\n+    let _ = Process()\n }\n",
+    "base_files": {
+      "Sources/Runner.swift": "func runTask(_ cmd: String) {\n    print(cmd)\n}\n"
+    },
+    "head_files": {
+      "Sources/Runner.swift": "func runTask(_ cmd: String) {\n    let _ = Process()\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "Sources/Runner.swift",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "External process execution via Process()"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ext-scala-01-sql",
+    "repo": "sample/scala-repo",
+    "language": "scala",
+    "diff": "diff --git a/src/UserDao.scala b/src/UserDao.scala\n--- a/src/UserDao.scala\n+++ b/src/UserDao.scala\n@@ -1,3 +1,3 @@\n def findUser(stmt: java.sql.Statement, id: String) = {\n-  stmt.executeQuery(\"SELECT id FROM users\")\n+  stmt.executeQuery(\"SELECT * FROM users WHERE id = \" + id)\n }\n",
+    "base_files": {
+      "src/UserDao.scala": "def findUser(stmt: java.sql.Statement, id: String) = {\n  stmt.executeQuery(\"SELECT id FROM users\")\n}\n"
+    },
+    "head_files": {
+      "src/UserDao.scala": "def findUser(stmt: java.sql.Statement, id: String) = {\n  stmt.executeQuery(\"SELECT * FROM users WHERE id = \" + id)\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "src/UserDao.scala",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "SQL injection via string concatenation in Statement.executeQuery"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ext-dart-01-cmd",
+    "repo": "sample/dart-cli",
+    "language": "dart",
+    "diff": "diff --git a/bin/run.dart b/bin/run.dart\n--- a/bin/run.dart\n+++ b/bin/run.dart\n@@ -1,3 +1,3 @@\n void runTool(String arg) {\n-  print(arg);\n+  Process.run('sh', ['-c', arg]);\n }\n",
+    "base_files": {
+      "bin/run.dart": "void runTool(String arg) {\n  print(arg);\n}\n"
+    },
+    "head_files": {
+      "bin/run.dart": "void runTool(String arg) {\n  Process.run('sh', ['-c', arg]);\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "bin/run.dart",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "Subprocess shell invocation via Process.run"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ext-ex-01-cmd",
+    "repo": "sample/ex-worker",
+    "language": "elixir",
+    "diff": "diff --git a/lib/worker.ex b/lib/worker.ex\n--- a/lib/worker.ex\n+++ b/lib/worker.ex\n@@ -1,3 +1,3 @@\n def run_job(arg) do\n-  IO.puts(arg)\n+  System.cmd(\"sh\", [\"-c\", arg])\n end\n",
+    "base_files": {
+      "lib/worker.ex": "def run_job(arg) do\n  IO.puts(arg)\nend\n"
+    },
+    "head_files": {
+      "lib/worker.ex": "def run_job(arg) do\n  System.cmd(\"sh\", [\"-c\", arg])\nend\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "lib/worker.ex",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "OS command execution via System.cmd"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ext-zig-01-catch",
+    "repo": "sample/zig-ffi",
+    "language": "zig",
+    "diff": "diff --git a/src/main.zig b/src/main.zig\n--- a/src/main.zig\n+++ b/src/main.zig\n@@ -1,3 +1,3 @@\n fn bind() void {\n-    const x: i32 = 1;\n+    _ = @cImport({});\n }\n",
+    "base_files": {
+      "src/main.zig": "fn bind() void {\n    const x: i32 = 1;\n}\n"
+    },
+    "head_files": {
+      "src/main.zig": "fn bind() void {\n    _ = @cImport({});\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "src/main.zig",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "Unsafe C FFI import block via @cImport"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ext-lua-01-eval",
+    "repo": "sample/lua-plugin",
+    "language": "lua",
+    "diff": "diff --git a/scripts/plugin.lua b/scripts/plugin.lua\n--- a/scripts/plugin.lua\n+++ b/scripts/plugin.lua\n@@ -1,3 +1,3 @@\n function run_script(s)\n-  return s\n+  return loadstring(s)()\n end\n",
+    "base_files": {
+      "scripts/plugin.lua": "function run_script(s)\n  return s\nend\n"
+    },
+    "head_files": {
+      "scripts/plugin.lua": "function run_script(s)\n  return loadstring(s)()\nend\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "scripts/plugin.lua",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "Dynamic Lua code compilation via loadstring"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ext-bash-01-eval",
+    "repo": "sample/deploy-sh",
+    "language": "bash",
+    "diff": "diff --git a/scripts/deploy.sh b/scripts/deploy.sh\n--- a/scripts/deploy.sh\n+++ b/scripts/deploy.sh\n@@ -1,3 +1,3 @@\n run_step() {\n-  printf '%s\\n' \"$1\"\n+  eval \"$1\"\n }\n",
+    "base_files": {
+      "scripts/deploy.sh": "run_step() {\n  printf '%s\\n' \"$1\"\n}\n"
+    },
+    "head_files": {
+      "scripts/deploy.sh": "run_step() {\n  eval \"$1\"\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "scripts/deploy.sh",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "Arbitrary command execution via bash eval"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ext-vue-01-vhtml",
+    "repo": "sample/vue-ui",
+    "language": "vue",
+    "diff": "diff --git a/src/Card.vue b/src/Card.vue\n--- a/src/Card.vue\n+++ b/src/Card.vue\n@@ -1,3 +1,3 @@\n <template>\n-  <div>{{ bio }}</div>\n+  <div v-html=\"bio\"></div>\n </template>\n",
+    "base_files": {
+      "src/Card.vue": "<template>\n  <div>{{ bio }}</div>\n</template>\n"
+    },
+    "head_files": {
+      "src/Card.vue": "<template>\n  <div v-html=\"bio\"></div>\n</template>\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "src/Card.vue",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "Unsanitized v-html binding risks DOM XSS"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ext-svelte-01-html",
+    "repo": "sample/svelte-ui",
+    "language": "svelte",
+    "diff": "diff --git a/src/Banner.svelte b/src/Banner.svelte\n--- a/src/Banner.svelte\n+++ b/src/Banner.svelte\n@@ -1,2 +1,2 @@\n <script>export let html = '';</script>\n-<div>{html}</div>\n+<div>{@html html}</div>\n",
+    "base_files": {
+      "src/Banner.svelte": "<script>export let html = '';</script>\n<div>{html}</div>\n"
+    },
+    "head_files": {
+      "src/Banner.svelte": "<script>export let html = '';</script>\n<div>{@html html}</div>\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "src/Banner.svelte",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "Unsanitized {@html ...} expression risks DOM XSS"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ext-sql-01-delete",
+    "repo": "sample/sql-migrations",
+    "language": "sql",
+    "config_overrides": {
+      "ignored_file_patterns": []
+    },
+    "diff": "diff --git a/migrations/cleanup.sql b/migrations/cleanup.sql\n--- a/migrations/cleanup.sql\n+++ b/migrations/cleanup.sql\n@@ -1,2 +1,2 @@\n-DELETE FROM sessions WHERE expired = 1;\n+DELETE FROM sessions;\n",
+    "base_files": {
+      "migrations/cleanup.sql": "DELETE FROM sessions WHERE expired = 1;\n"
+    },
+    "head_files": {
+      "migrations/cleanup.sql": "DELETE FROM sessions;\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "migrations/cleanup.sql",
+        "line": 1,
+        "category": "LOGIC",
+        "description": "Unconditional DELETE without WHERE clause"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ext-hcl-01-iam",
+    "repo": "sample/tf-iam",
+    "language": "hcl",
+    "diff": "diff --git a/infra/iam.tf b/infra/iam.tf\n--- a/infra/iam.tf\n+++ b/infra/iam.tf\n@@ -1,3 +1,3 @@\n resource \"aws_iam_policy\" \"app\" {\n-  actions = [\"s3:GetObject\"]\n+  actions = [\"*\"]\n }\n",
+    "base_files": {
+      "infra/iam.tf": "resource \"aws_iam_policy\" \"app\" {\n  actions = [\"s3:GetObject\"]\n}\n"
+    },
+    "head_files": {
+      "infra/iam.tf": "resource \"aws_iam_policy\" \"app\" {\n  actions = [\"*\"]\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "infra/iam.tf",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "Overly permissive wildcard IAM action '*'"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ext-docker-01-root",
+    "repo": "sample/docker-app",
+    "language": "dockerfile",
+    "diff": "diff --git a/Dockerfile b/Dockerfile\n--- a/Dockerfile\n+++ b/Dockerfile\n@@ -1,2 +1,2 @@\n FROM python:3.11.9-slim\n-USER 65534\n+USER root\n",
+    "base_files": {
+      "Dockerfile": "FROM python:3.11.9-slim\nUSER 65534\n"
+    },
+    "head_files": {
+      "Dockerfile": "FROM python:3.11.9-slim\nUSER root\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "Dockerfile",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "Container configured to run as root user"
+      }
+    ]
+  },
+  {
+    "id": "aacr-ext-sol-01-txorigin",
+    "repo": "sample/sol-vault",
+    "language": "solidity",
+    "diff": "diff --git a/contracts/Vault.sol b/contracts/Vault.sol\n--- a/contracts/Vault.sol\n+++ b/contracts/Vault.sol\n@@ -1,3 +1,3 @@\n contract Vault {\n-  function auth() public view { require(msg.sender != address(0)); }\n+  function auth() public view { require(tx.origin == msg.sender); }\n }\n",
+    "base_files": {
+      "contracts/Vault.sol": "contract Vault {\n  function auth() public view { require(msg.sender != address(0)); }\n}\n"
+    },
+    "head_files": {
+      "contracts/Vault.sol": "contract Vault {\n  function auth() public view { require(tx.origin == msg.sender); }\n}\n"
+    },
+    "ground_truth": [
+      {
+        "file_path": "contracts/Vault.sol",
+        "line": 2,
+        "category": "SECURITY",
+        "description": "Authorization relies on tx.origin"
+      }
+    ]
+  }
+]

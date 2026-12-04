@@ -11,6 +11,7 @@ from sentinel.checks.lockfile_audit import (
     parse_mix_lock,
     parse_pubspec_lock,
     parse_swift_package_resolved,
+    parse_zig_zon,
 )
 from sentinel.checks.runner import run_checks
 from sentinel.checks.toolchains import detect_toolchain
@@ -206,13 +207,21 @@ def test_platform_restricted_toolchains_fail_closed_to_incomplete(tmp_path):
 
 
 def test_extended_sandboxes_and_declarative_boundaries():
-    for lang in ("kotlin", "swift", "scala", "dart", "elixir", "zig", "lua", "bash"):
+    for lang in ("kotlin", "swift", "scala", "dart", "elixir", "zig", "lua", "bash", "solidity"):
         status, _ = execute_test_script(
             f"// sample {lang}\nassertion",
             language=lang,
             runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=0, stdout=b"ok")),
         )
         assert status == ProofStatus.NOT_REPRODUCED
+
+    sol_fail, _ = execute_test_script(
+        "contract ReproTest { function testFail() public pure { assert(false); } }",
+        language="solidity",
+        runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=1, stdout=b"[FAIL: panic: assertion failed (0x01)] testFail()\n")),
+    )
+    assert sol_fail == ProofStatus.REPRODUCED_DYNAMICALLY
+    assert is_language_sandbox_ready("solidity", runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=0, stdout=b"")))
 
     vue_status, _ = execute_test_script(
         "import assert from 'node:assert'; assert.ok(true);",
@@ -229,8 +238,75 @@ def test_extended_sandboxes_and_declarative_boundaries():
     assert flutter_status == ProofStatus.SANDBOX_UNAVAILABLE
     assert "Flutter SDK" in flutter_msg
 
-    for no_sandbox_lang in ("sql", "hcl", "dockerfile", "solidity"):
+    for no_sandbox_lang in ("sql", "hcl", "dockerfile"):
         status, msg = execute_test_script("SELECT 1;", language=no_sandbox_lang)
         assert status == ProofStatus.SANDBOX_UNAVAILABLE
         assert not is_language_sandbox_ready(no_sandbox_lang)
         assert "disabled" in msg
+
+
+def test_zig_zon_parser_and_upgraded_toolchain_routing(tmp_path):
+    zon_text = (
+        ".{\n"
+        "  .name = .demo,\n"
+        "  .dependencies = .{\n"
+        "    .zap = .{\n"
+        '      .url = "https://github.com/zigzap/zap/archive/refs/tags/v0.9.1.tar.gz",\n'
+        '      .hash = "1220abcdef123456",\n'
+        "    },\n"
+        "  },\n"
+        "}\n"
+    )
+    (tmp_path / "build.zig.zon").write_text(zon_text, encoding="utf-8")
+    zig_pkgs = parse_zig_zon(tmp_path / "build.zig.zon")
+    assert len(zig_pkgs) == 1
+    assert zig_pkgs[0].ecosystem == "Zig"
+    assert zig_pkgs[0].name == "zap"
+    assert zig_pkgs[0].version == "0.9.1"
+
+    querier = FakeVulnerabilityQuerier({("zap", "0.9.1"): [("GHSA-zig-001", ("0.9.2",))]})
+    audit_res = audit_lockfile(tmp_path, ecosystem="zig", querier=querier)
+    assert audit_res.status == "failed" and audit_res.issues[0].rule == "GHSA-zig-001"
+
+    seen_cmds: list[list[str]] = []
+    node_vue = tmp_path / "vue_app"
+    node_vue.mkdir()
+    (node_vue / "package.json").write_text('{"name":"v"}', encoding="utf-8")
+    (node_vue / "App.vue").write_text("<template><div/></template>", encoding="utf-8")
+    run_checks(node_vue, ["types"], runner=FakeContainerRunner(lambda **kw: seen_cmds.append(kw["command"]) or ContainerResult(returncode=0, stdout=b"ok")))
+    assert "vue-tsc" in " ".join(seen_cmds[-1])
+
+    node_svelte = tmp_path / "svelte_app"
+    node_svelte.mkdir()
+    (node_svelte / "package.json").write_text('{"name":"s"}', encoding="utf-8")
+    (node_svelte / "App.svelte").write_text("<div>ok</div>", encoding="utf-8")
+    svelte_res = run_checks(
+        node_svelte,
+        ["types"],
+        runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=1, stdout=b'1720000 ERROR "App.svelte" 2:1 "bad"\n')),
+    )
+    assert svelte_res.results[0].status == "failed"
+    assert svelte_res.results[0].issues[0].path == "App.svelte"
+    assert svelte_res.results[0].issues[0].line == 2
+
+    flut_dir = tmp_path / "flutter_optin"
+    flut_dir.mkdir()
+    (flut_dir / "pubspec.yaml").write_text("dependencies:\n  flutter:\n    sdk: flutter\n", encoding="utf-8")
+    flut_cmds: list[list[str]] = []
+    flut_ok = run_checks(
+        flut_dir,
+        ["lint"],
+        image="sentinel-checks-flutter:local",
+        runner=FakeContainerRunner(lambda **kw: flut_cmds.append(kw["command"]) or ContainerResult(returncode=0, stdout=b"ok")),
+    )
+    assert flut_ok.results[0].status == "passed" and "flutter analyze --no-pub" in " ".join(flut_cmds[-1])
+
+    iac_dir = tmp_path / "iac_diag"
+    iac_dir.mkdir()
+    (iac_dir / "main.tf").write_text('resource "null_resource" "x" {}\n', encoding="utf-8")
+    iac_res = run_checks(
+        iac_dir,
+        ["lint"],
+        runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=2, stdout=b"main.tf:1:1: Warning - missing required_version\n")),
+    )
+    assert iac_res.results[0].status == "failed" and iac_res.results[0].issues[0].path == "main.tf"

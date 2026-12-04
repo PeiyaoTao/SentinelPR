@@ -333,14 +333,33 @@ def test_explicit_incomplete_reasons_for_missing_offline_deps_and_unsupported_bu
     assert by_name["types"].status == "incomplete"
     assert "compile_commands.json" in by_name["types"].summary
 
-    # 2. Unsupported C/C++ build systems (Meson & Bazel)
+    # 2. Supported Meson vs unsupported C/C++ build systems (Autotools & Bazel)
     meson_dir = tmp_path / "meson_app"
     meson_dir.mkdir()
     (meson_dir / "meson.build").write_text("project('demo', 'cpp')\n", encoding="utf-8")
     assert detect_toolchain(meson_dir).name == "cpp"
-    meson_rep = run_checks(meson_dir, ["build", "tests"], runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=0, stdout=b"SENTINEL_NO_BUILD\nSENTINEL_NO_TESTS\n")))
-    assert meson_rep.results[0].status == "incomplete" and "Meson: meson.build" in meson_rep.results[0].summary
-    assert meson_rep.results[1].status == "incomplete" and "Meson: meson.build" in meson_rep.results[1].summary
+    meson_rep = run_checks(meson_dir, ["build", "tests"], runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=0, stdout=b"ok\n")))
+    assert meson_rep.results[0].status == "passed"
+    assert meson_rep.results[1].status == "passed"
+
+    autotools_dir = tmp_path / "autotools_app"
+    autotools_dir.mkdir()
+    (autotools_dir / "configure.ac").write_text("AC_INIT([demo], [1.0])\n", encoding="utf-8")
+    assert detect_toolchain(autotools_dir).name == "cpp"
+    auto_rep = run_checks(autotools_dir, ["build", "tests"], runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=0, stdout=b"SENTINEL_NO_BUILD\nSENTINEL_NO_TESTS\n")))
+    assert auto_rep.results[0].status == "incomplete" and "Autotools: configure.ac" in auto_rep.results[0].summary
+    assert auto_rep.results[1].status == "incomplete" and "Autotools: configure.ac" in auto_rep.results[1].summary
+
+    gradle_dir = tmp_path / "gradle_app"
+    gradle_dir.mkdir()
+    (gradle_dir / "build.gradle.kts").write_text("plugins { java }\n", encoding="utf-8")
+    assert detect_toolchain(gradle_dir).name == "java"
+    gradle_rep = run_checks(
+        gradle_dir,
+        ["build"],
+        runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=1, stdout=b"FAILURE: Build failed. No cached version of org.demo:lib:1.0 available for offline mode.\n")),
+    )
+    assert gradle_rep.results[0].status == "incomplete" and "Gradle" in gradle_rep.results[0].summary
 
     bazel_dir = tmp_path / "bazel_app"
     bazel_dir.mkdir()

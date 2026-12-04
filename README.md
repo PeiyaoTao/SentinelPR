@@ -10,10 +10,10 @@ SentinelPR combines deterministic AST / Tree-sitter code rules, an adversarial e
 - Runs **69 declarative Tree-sitter `.scm` rules** (including embedded `<script>` TypeScript rules inside Vue/Svelte SFCs) plus Python AST checks, trust-zone classification (`PERIMETER`, `INTERNAL_CORE`, `INTER_MODULE`), security/secret checks, and architectural/structural specialists.
 - Uses optional LLM review to evaluate candidates and recommend a change, keep an implementation, or explain missing context.
 - Supports offline containerized linting, type checking, tests, builds, pure-static lockfile CVE auditing, and secret scanning across **19 toolchains** (`python`, `node`, `go`, `rust`, `java`, `kotlin`, `swift`, `scala`, `dart`, `elixir`, `zig`, `ruby`, `php`, `csharp`, `cpp`, `lua`, `shell`, `solidity`, `iac`), plus isolated reproduction sandboxes across all runnable imperative/SFC targets.
-- Explicitly discloses unsupported languages, platform/SDK restrictions (Apple UIKit/SwiftUI/AppKit, Flutter SDK, uncached Gradle/SBT, declarative IaC/EVM boundaries), unsupported build systems (e.g. Meson, Bazel), and missing offline dependencies as `INCOMPLETE_REVIEW` / `incomplete` rather than failing silently.
+- Explicitly discloses unsupported languages, platform/SDK restrictions (Apple UIKit/SwiftUI/AppKit, uncached Gradle/SBT, declarative `sql`/`hcl`/`dockerfile` dynamic execution, Flutter without `Dockerfile.checks.flutter`), unsupported build systems (e.g. Bazel, Autotools), and missing offline dependencies as `INCOMPLETE_REVIEW` / `incomplete` rather than failing silently.
 - Exports offline HTML reports, JSONL execution traces, and review packets for your existing coding agent.
 - Exposes a zero-dependency local `stdio` MCP server (`python -m sentinel.mcp_server`) plus optional polyglot LSP/MCP context injection (`PolyglotLSPBridge`).
-- Includes labelled offline Python and 8-language polyglot AACR-Bench benchmarks enforced in CI.
+- Includes labelled offline Python, 8-language polyglot, and 14-language extended polyglot AACR-Bench benchmarks enforced in CI.
 - Supports automatic PR reviews, manual repository audits, and eval-gated CI through GitHub Actions.
 
 Checks have limited scope; a clean result means no blocking issues were found within supported rules and validation toolchains, not that a project is defect-free or ready for production. See [report interpretation](docs/reports.md).
