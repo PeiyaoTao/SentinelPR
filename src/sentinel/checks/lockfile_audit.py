@@ -19,6 +19,10 @@ _MAX_OSV_RESPONSE_BYTES = 2_000_000
 _GO_SUM_VERSION_RE = re.compile(r"^([^\s]+)\s+([^\s/]+?)(?:/go\.mod)?\s+h1:")
 _UNRESOLVED_PROP_RE = re.compile(r"\$\{[^}]+\}")
 _GEMFILE_SPEC_RE = re.compile(r"^ {4}([A-Za-z0-9][A-Za-z0-9._-]*)\s+\((\d[^)\s-]*)(?:-[^)\s]+)?\)$")
+_GRADLE_LOCK_RE = re.compile(r"^([A-Za-z0-9._-]+:[A-Za-z0-9._-]+):([A-Za-z0-9._+-]+)=")
+_MIX_LOCK_RE = re.compile(r'^\s*"([A-Za-z0-9_-]+)":\s*\{:hex,\s*:([A-Za-z0-9_-]+),\s*"([^"]+)"')
+_PUBSPEC_PKG_RE = re.compile(r"^  ([A-Za-z0-9_]+):\s*$")
+_PUBSPEC_VER_RE = re.compile(r'^    version:\s*"([^"]+)"\s*$')
 
 _ECOSYSTEM_CONFIG = {
     "npm": ("package-lock.json", "npm"),
@@ -29,6 +33,10 @@ _ECOSYSTEM_CONFIG = {
     "packagist": ("composer.lock", "Packagist"),
     "nuget": ("packages.lock.json", "NuGet"),
     "cpp": ("conan.lock", "ConanCenter"),
+    "gradle": ("gradle.lockfile", "Maven"),
+    "swift": ("Package.resolved", "SwiftURL"),
+    "pub": ("pubspec.lock", "Pub"),
+    "hex": ("mix.lock", "Hex"),
 }
 
 
@@ -299,6 +307,97 @@ def parse_vcpkg_manifest(path: Path) -> list[PinnedPackage]:
     return sorted(pins.values(), key=lambda p: (p.name, p.version))
 
 
+def parse_gradle_lockfile(path: Path) -> list[PinnedPackage]:
+    """Parse Gradle gradle.lockfile lines (`group:artifact:version=...`) into Maven pins."""
+    pins: dict[tuple[str, str], PinnedPackage] = {}
+    for raw_line in _read_bounded_text(path).splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or line.startswith("empty="):
+            continue
+        match = _GRADLE_LOCK_RE.match(line)
+        if match:
+            coord, version = match.groups()
+            pins[(coord, version)] = PinnedPackage(ecosystem="Maven", name=coord, version=version)
+    return sorted(pins.values(), key=lambda p: (p.name, p.version))
+
+
+def parse_swift_package_resolved(path: Path) -> list[PinnedPackage]:
+    """Parse SwiftPM Package.resolved (v1/v2/v3 JSON) into exact SwiftURL package pins."""
+    data = json.loads(_read_bounded_text(path))
+    if not isinstance(data, dict):
+        raise ValueError("Package.resolved must be a JSON object")
+    pins_raw = data.get("pins")
+    if pins_raw is None and isinstance(data.get("object"), dict):
+        pins_raw = data["object"].get("pins")
+    if not isinstance(pins_raw, list):
+        return []
+    pins: dict[tuple[str, str], PinnedPackage] = {}
+    for entry in pins_raw:
+        if not isinstance(entry, dict):
+            continue
+        state = entry.get("state") or {}
+        if not isinstance(state, dict):
+            continue
+        version = str(state.get("version") or "").strip()
+        if not version:
+            continue
+        raw_loc = str(entry.get("location") or entry.get("repositoryURL") or entry.get("identity") or "").strip()
+        name = raw_loc.removeprefix("https://").removeprefix("http://").removesuffix(".git")
+        if name:
+            pins[(name, version)] = PinnedPackage(ecosystem="SwiftURL", name=name, version=version)
+    return sorted(pins.values(), key=lambda p: (p.name, p.version))
+
+
+def parse_pubspec_lock(path: Path) -> list[PinnedPackage]:
+    """Statically parse Dart/Flutter pubspec.lock package pins."""
+    pins: dict[tuple[str, str], PinnedPackage] = {}
+    in_packages = False
+    current_pkg: Optional[str] = None
+    for raw_line in _read_bounded_text(path).splitlines():
+        if raw_line and not raw_line.startswith(" "):
+            in_packages = raw_line.strip() == "packages:"
+            current_pkg = None
+            continue
+        if not in_packages:
+            continue
+        pkg_match = _PUBSPEC_PKG_RE.match(raw_line)
+        if pkg_match:
+            current_pkg = pkg_match.group(1)
+            continue
+        ver_match = _PUBSPEC_VER_RE.match(raw_line)
+        if ver_match and current_pkg:
+            ver = ver_match.group(1).strip()
+            if ver:
+                pins[(current_pkg, ver)] = PinnedPackage(ecosystem="Pub", name=current_pkg, version=ver)
+            current_pkg = None
+    return sorted(pins.values(), key=lambda p: (p.name, p.version))
+
+
+def parse_mix_lock(path: Path) -> list[PinnedPackage]:
+    """Parse Elixir mix.lock Hex entries into exact Hex package pins."""
+    pins: dict[tuple[str, str], PinnedPackage] = {}
+    for raw_line in _read_bounded_text(path).splitlines():
+        match = _MIX_LOCK_RE.match(raw_line)
+        if match:
+            _, hex_pkg, version = match.groups()
+            pins[(hex_pkg, version)] = PinnedPackage(ecosystem="Hex", name=hex_pkg, version=version)
+    return sorted(pins.values(), key=lambda p: (p.name, p.version))
+
+
+_STATIC_PARSERS = {
+    "npm": parse_npm_lockfile,
+    "go": parse_go_sum,
+    "cargo": parse_cargo_lock,
+    "rubygems": parse_gemfile_lock,
+    "packagist": parse_composer_lock,
+    "nuget": parse_nuget_packages_lock,
+    "gradle": parse_gradle_lockfile,
+    "swift": parse_swift_package_resolved,
+    "pub": parse_pubspec_lock,
+    "hex": parse_mix_lock,
+}
+
+
 class LocalOSVDatabaseQuerier:
     """Air-gapped vulnerability matcher backed by a local JSON advisory snapshot."""
 
@@ -415,18 +514,9 @@ def audit_lockfile(
 
     unresolved: list[str] = []
     try:
-        if eco == "npm":
-            packages = parse_npm_lockfile(lock_path)
-        elif eco == "go":
-            packages = parse_go_sum(lock_path)
-        elif eco == "cargo":
-            packages = parse_cargo_lock(lock_path)
-        elif eco == "rubygems":
-            packages = parse_gemfile_lock(lock_path)
-        elif eco == "packagist":
-            packages = parse_composer_lock(lock_path)
-        elif eco == "nuget":
-            packages = parse_nuget_packages_lock(lock_path)
+        parser_fn = _STATIC_PARSERS.get(eco)
+        if parser_fn is not None:
+            packages = parser_fn(lock_path)
         elif eco == "cpp":
             packages = parse_vcpkg_manifest(lock_path) if lock_name == "vcpkg.json" else parse_conan_lock(lock_path)
         else:

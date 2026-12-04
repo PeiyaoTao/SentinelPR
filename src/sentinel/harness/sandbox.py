@@ -4,9 +4,10 @@ Untrusted PR code is never executed directly on the host machine.
 """
 
 import re
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 from sentinel.container import ContainerRunner, DockerContainerRunner, is_docker_available as _container_docker_available
+from sentinel.harness.sandbox_extended import get_extended_sandbox_spec
 from sentinel.runtime import get_active_config
 from sentinel.state import ProofStatus
 
@@ -278,6 +279,7 @@ def execute_test_script(
 
     tmp_exec = False
     memory = "512m"
+    classifier: Callable[[int, str], ProofStatus]
     if lang == "python":
         resolved_image = docker_image or config.sandbox_image
         files = {"test_repro.py": script_code.encode("utf-8")}
@@ -294,7 +296,7 @@ def execute_test_script(
         entrypoint = "sh"
         classifier = classify_go_test_output
         tmp_exec = True
-    elif lang in {"javascript", "typescript", "tsx"}:
+    elif lang in {"javascript", "typescript", "tsx", "vue", "svelte"}:
         resolved_image = docker_image or "sentinel-checks-node:local"
         use_cjs = "require(" in script_code and not re.search(r"^\s*import\s+", script_code, re.MULTILINE)
         filename = "repro.test.cjs" if use_cjs else "repro.test.mjs"
@@ -398,10 +400,21 @@ def execute_test_script(
         entrypoint = "sh"
         classifier = classify_php_test_output
     else:
-        return (
-            ProofStatus.SANDBOX_UNAVAILABLE,
-            f"No isolated reproduction sandbox is configured for language '{language}'.",
-        )
+        ext_spec, reason = get_extended_sandbox_spec(lang, script_code, docker_image)
+        if ext_spec is None:
+            return (
+                ProofStatus.SANDBOX_UNAVAILABLE,
+                reason or f"No isolated reproduction sandbox is configured for language '{language}'.",
+            )
+        resolved_image = ext_spec.image
+        files = ext_spec.files
+        command = ext_spec.command
+        entrypoint = ext_spec.entrypoint
+        classifier = ext_spec.classifier
+        tmp_exec = ext_spec.tmp_exec
+        memory = ext_spec.memory
+        if timeout is None and ext_spec.min_timeout > 0:
+            resolved_timeout = max(resolved_timeout, ext_spec.min_timeout)
 
     if runner is None:
         if not is_docker_available():

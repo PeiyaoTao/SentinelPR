@@ -1,0 +1,8 @@
+# Hardened offline Elixir check and sandbox image.
+FROM elixir:1.17-alpine
+ENV HOME=/tmp \
+    MIX_HOME=/tmp/.mix \
+    HEX_HOME=/tmp/.hex \
+    HEX_OFFLINE=true
+WORKDIR /tmp
+USER 65534:65534

@@ -1,0 +1,13 @@
+# Hardened offline Kotlin compiler check and sandbox image.
+FROM eclipse-temurin:21-jdk-alpine
+RUN apk add --no-cache curl unzip bash \
+    && curl -fsSL "https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip" -o /tmp/kotlinc.zip \
+    && unzip -q /tmp/kotlinc.zip -d /opt \
+    && rm -f /tmp/kotlinc.zip \
+    && chmod -R a+rX /opt/kotlinc \
+    && apk del curl unzip
+ENV PATH="/opt/kotlinc/bin:${PATH}" \
+    HOME=/tmp \
+    GRADLE_USER_HOME=/tmp/.gradle
+WORKDIR /tmp
+USER 65534:65534
