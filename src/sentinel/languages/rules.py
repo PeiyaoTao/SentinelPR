@@ -254,6 +254,94 @@ def _is_php_unsafe_unserialize(node: Node, raw: bytes) -> bool:
     return not ("'allowed_classes'=>false" in txt or '"allowed_classes"=>false' in txt)
 
 
+def _is_kotlin_dynamic_exec(node: Node, raw: bytes) -> bool:
+    txt = _text(node, raw)
+    if "Runtime" not in txt and "ProcessBuilder" not in txt:
+        return False
+    if _contains_node_type(node, frozenset({"simple_identifier", "additive_expression", "string_literal"})):
+        return "Runtime.getRuntime" in txt or "ProcessBuilder" in txt
+    return False
+
+
+def _is_kotlin_sql_concat(node: Node, raw: bytes) -> bool:
+    txt = _text(node, raw)
+    return bool(_SQL_KEYWORD_RE.search(txt)) and (
+        _contains_node_type(node, frozenset({"additive_expression", "interpolated_expression", "interpolated_identifier"}))
+    )
+
+
+def _is_empty_kotlin_catch(node: Node, raw: bytes) -> bool:
+    return not any(child.type == "statements" and child.named_child_count > 0 for child in node.named_children)
+
+
+def _is_scala_dynamic_exec(node: Node, raw: bytes) -> bool:
+    txt = _text(node, raw)
+    return "Runtime" in txt or "getRuntime" in txt
+
+
+def _is_scala_sql_concat(node: Node, raw: bytes) -> bool:
+    txt = _text(node, raw)
+    return bool(_SQL_KEYWORD_RE.search(txt)) and (
+        _contains_node_type(node, frozenset({"infix_expression", "interpolated_string_expression"}))
+    )
+
+
+def _is_empty_scala_catch(node: Node, raw: bytes) -> bool:
+    for case_block in node.named_children:
+        for case_clause in case_block.named_children:
+            if case_clause.type == "case_clause" and case_clause.child_by_field_name("body") is None:
+                return True
+    return False
+
+
+def _enclosing_statement_text(node: Node, raw: bytes) -> str:
+    cur: Optional[Node] = node
+    while cur is not None and cur.type not in {"expression_statement", "statement", "function_body", "program"}:
+        if cur.parent is None:
+            break
+        cur = cur.parent
+    return _text(cur, raw) if cur is not None else _text(node, raw)
+
+
+def _is_dart_process_exec(node: Node, raw: bytes) -> bool:
+    stmt_txt = _enclosing_statement_text(node, raw)
+    return "Process." in stmt_txt
+
+
+def _is_dart_sql_concat(node: Node, raw: bytes) -> bool:
+    stmt_txt = _enclosing_statement_text(node, raw)
+    return bool(_SQL_KEYWORD_RE.search(stmt_txt)) and ("$" in stmt_txt or "+" in stmt_txt)
+
+
+def _is_empty_dart_catch(node: Node, raw: bytes) -> bool:
+    blocks = [c for c in node.named_children if c.type == "block"]
+    if len(blocks) < 2:
+        return False
+    catch_block = blocks[-1]
+    statements = [c for c in catch_block.named_children if c.type not in _COMMENT_TYPES]
+    return len(statements) == 0
+
+
+def _is_zig_empty_catch(node: Node, raw: bytes) -> bool:
+    txt = _text(node, raw)
+    if "catch" not in txt:
+        return False
+    rhs = node.child_by_field_name("right")
+    if rhs is None or rhs.type != "Block":
+        return False
+    statements = [c for c in rhs.named_children if c.type not in _COMMENT_TYPES]
+    return len(statements) == 0
+
+
+def _is_sql_delete_without_where(node: Node, raw: bytes) -> bool:
+    return not _contains_node_type(node, frozenset({"where"})) and "WHERE" not in _text(node, raw).upper()
+
+
+def _is_hcl_wildcard_iam(node: Node, raw: bytes) -> bool:
+    txt = _text(node, raw)
+    return '"*"' in txt or "Action: *" in txt or '"*:*"' in txt
+
+
 RULE_CATALOG: tuple[DeclarativeRuleSpec, ...] = (
     # TypeScript / JavaScript / TSX
     DeclarativeRuleSpec(
@@ -677,6 +765,421 @@ RULE_CATALOG: tuple[DeclarativeRuleSpec, ...] = (
         explanation="unserialize() without ['allowed_classes' => false] can trigger PHP object injection gadget chains.",
         suggested_fix="Use json_decode() or pass ['allowed_classes' => false].",
         predicate=_is_php_unsafe_unserialize,
+    ),
+    # Kotlin
+    DeclarativeRuleSpec(
+        rule_id="kotlin.command-injection",
+        languages=("kotlin",),
+        query_path="kotlin/command_exec.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Command Injection Risk (Kotlin Runtime.exec / ProcessBuilder)",
+        explanation="Executing OS commands via Runtime.exec or ProcessBuilder with dynamic arguments risks command injection.",
+        suggested_fix="Pass fixed executable paths and validated argument lists instead of dynamic command strings.",
+        predicate=_is_kotlin_dynamic_exec,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="kotlin.sql-injection",
+        languages=("kotlin",),
+        query_path="kotlin/sql_concat.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="SQL Injection Risk (Kotlin query concatenation)",
+        explanation="Constructing raw SQL strings with concatenation or templates allows attacker-controlled query injection.",
+        suggested_fix="Use parameterized queries or prepared statement bind arguments.",
+        predicate=_is_kotlin_sql_concat,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="kotlin.empty-catch",
+        languages=("kotlin",),
+        query_path="kotlin/empty_catch.scm",
+        capture_name="match",
+        category=FindingCategory.ANTI_BLOAT,
+        severity=Severity.MEDIUM,
+        title="Silent Exception Swallowing (Empty catch)",
+        explanation="Empty catch blocks suppress failures and violate fail-fast invariants.",
+        suggested_fix="Propagate the exception, handle explicitly, or log structured error context.",
+        skip_trust_zones=(TrustZone.PERIMETER,),
+        predicate=_is_empty_kotlin_catch,
+    ),
+    # Swift
+    DeclarativeRuleSpec(
+        rule_id="swift.command-injection",
+        languages=("swift",),
+        query_path="swift/command_exec.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="OS Process Execution Risk (Swift Process / NSTask)",
+        explanation="Spawning subprocesses via Foundation Process requires strict executable and argument allowlists.",
+        suggested_fix="Validate binary paths and pass fixed argument arrays without shell invocation.",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="swift.force-try",
+        languages=("swift",),
+        query_path="swift/force_try.scm",
+        capture_name="match",
+        category=FindingCategory.LOGIC,
+        severity=Severity.HIGH,
+        title="Unhandled Force-Try Crash Risk (try!)",
+        explanation="try! terminates the process immediately with a fatal trap if the called operation throws.",
+        suggested_fix="Use do { try ... } catch or propagate throws.",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="swift.unsafe-pointer",
+        languages=("swift",),
+        query_path="swift/unsafe_pointer.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.MEDIUM,
+        title="Unsafe Pointer Rebinding / BitCast",
+        explanation="Unsafe pointer rebinding and unsafeBitCast bypass Swift type and bounds safety guarantees.",
+        suggested_fix="Audit alignment/lifetime invariants or replace with safe typed decoding.",
+    ),
+    # Scala
+    DeclarativeRuleSpec(
+        rule_id="scala.command-injection",
+        languages=("scala",),
+        query_path="scala/command_exec.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Command Injection Risk (Scala Runtime.exec)",
+        explanation="Passing dynamic strings to Runtime.getRuntime.exec enables OS command injection.",
+        suggested_fix="Pass fixed ProcessBuilder argument sequences and validate inputs.",
+        predicate=_is_scala_dynamic_exec,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="scala.sql-injection",
+        languages=("scala",),
+        query_path="scala/sql_concat.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="SQL Injection Risk (Scala SQL concatenation)",
+        explanation="String interpolation or concatenation inside JDBC execute/prepareStatement enables SQL injection.",
+        suggested_fix="Use PreparedStatement placeholders or Doobie/Slick/Anorm parameterized interpolators.",
+        predicate=_is_scala_sql_concat,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="scala.empty-catch",
+        languages=("scala",),
+        query_path="scala/empty_catch.scm",
+        capture_name="match",
+        category=FindingCategory.ANTI_BLOAT,
+        severity=Severity.MEDIUM,
+        title="Silent Exception Swallowing (Empty catch case)",
+        explanation="Empty catch case clauses discard failures silently.",
+        suggested_fix="Handle, rethrow, or convert to an explicit domain failure type.",
+        skip_trust_zones=(TrustZone.PERIMETER,),
+        predicate=_is_empty_scala_catch,
+    ),
+    # Dart
+    DeclarativeRuleSpec(
+        rule_id="dart.command-injection",
+        languages=("dart",),
+        query_path="dart/command_exec.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="Command Execution Risk (Dart Process.run / start)",
+        explanation="Executing external processes via dart:io Process requires strict command and argument validation.",
+        suggested_fix="Pass fixed executables, keep runInShell=false, and validate all arguments.",
+        predicate=_is_dart_process_exec,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="dart.sql-injection",
+        languages=("dart",),
+        query_path="dart/sql_concat.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="SQL Injection Risk (Dart interpolated SQL)",
+        explanation="Interpolating or concatenating variables into rawQuery/execute strings risks SQL injection.",
+        suggested_fix="Pass positional placeholders (?) and a separate arguments list.",
+        predicate=_is_dart_sql_concat,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="dart.empty-catch",
+        languages=("dart",),
+        query_path="dart/empty_catch.scm",
+        capture_name="match",
+        category=FindingCategory.ANTI_BLOAT,
+        severity=Severity.MEDIUM,
+        title="Silent Exception Swallowing (Empty catch)",
+        explanation="Empty catch blocks suppress errors silently.",
+        suggested_fix="Rethrow or handle errors explicitly.",
+        skip_trust_zones=(TrustZone.PERIMETER,),
+        predicate=_is_empty_dart_catch,
+    ),
+    # Elixir
+    DeclarativeRuleSpec(
+        rule_id="elixir.command-injection",
+        languages=("elixir",),
+        query_path="elixir/command_exec.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="OS Command Execution (System.cmd)",
+        explanation="System.cmd invokes external OS commands; passing unvalidated shell commands risks injection.",
+        suggested_fix="Avoid shell wrappers (`sh -c`) and validate command arguments against allowlists.",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="elixir.code-eval",
+        languages=("elixir",),
+        query_path="elixir/code_eval.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Arbitrary Code Evaluation (Code.eval_string)",
+        explanation="Code.eval_string/eval_quoted executes arbitrary Elixir code and compromises host integrity on untrusted inputs.",
+        suggested_fix="Replace dynamic evaluation with explicit pattern matching or structured config.",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="elixir.unsafe-deserialization",
+        languages=("elixir",),
+        query_path="elixir/unsafe_deserialization.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Unsafe Binary Deserialization (:erlang.binary_to_term)",
+        explanation=":erlang.binary_to_term without [:safe] can exhaust atom tables or execute arbitrary function terms.",
+        suggested_fix="Use Jason/JSON or pass [:safe] for strictly trusted internal terms.",
+    ),
+    # Zig
+    DeclarativeRuleSpec(
+        rule_id="zig.empty-catch",
+        languages=("zig",),
+        query_path="zig/empty_catch.scm",
+        capture_name="match",
+        category=FindingCategory.ANTI_BLOAT,
+        severity=Severity.MEDIUM,
+        title="Silent Error Swallowing (catch {})",
+        explanation="Using `catch {}` ignores Zig error unions silently and violates fail-fast guarantees.",
+        suggested_fix="Propagate the error via `try` or handle it inside the catch block.",
+        predicate=_is_zig_empty_catch,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="zig.cimport-boundary",
+        languages=("zig",),
+        query_path="zig/unsafe_cimport.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.LOW,
+        title="C FFI Boundary (@cImport)",
+        explanation="@cImport introduces raw C ABI headers where Zig slice bounds and safety checks do not apply.",
+        suggested_fix="Wrap C ABI calls in bounded Zig helper types at INTER_MODULE boundaries.",
+        hypothesis=True,
+        proof_status=ProofStatus.UNTESTED,
+    ),
+    # Lua
+    DeclarativeRuleSpec(
+        rule_id="lua.os-execute",
+        languages=("lua",),
+        query_path="lua/os_execute.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Command Execution Risk (Lua os.execute)",
+        explanation="os.execute passes strings directly to the system shell, creating OS command injection risk.",
+        suggested_fix="Avoid shell execution or validate/quote parameters strictly.",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="lua.io-popen",
+        languages=("lua",),
+        query_path="lua/io_popen.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Command Injection Risk (Lua io.popen)",
+        explanation="io.popen runs commands through /bin/sh and is unsafe on untrusted inputs.",
+        suggested_fix="Avoid io.popen or strictly restrict command construction.",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="lua.dynamic-load",
+        languages=("lua",),
+        query_path="lua/load_eval.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="Dynamic Code Loading (Lua load/loadstring)",
+        explanation="Loading and executing dynamic Lua chunks from strings allows arbitrary code execution.",
+        suggested_fix="Use structured configuration (JSON) or explicit dispatch tables instead of load().",
+    ),
+    # Bash / Shell
+    DeclarativeRuleSpec(
+        rule_id="bash.dynamic-eval",
+        languages=("bash",),
+        query_path="bash/eval_exec.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Shell Injection Risk (bash eval)",
+        explanation="eval re-parses arbitrary shell tokens, enabling command injection via variables or filenames.",
+        suggested_fix="Use arrays (`\"${cmd[@]}\"`) or case/function dispatch without eval.",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="bash.curl-pipe-shell",
+        languages=("bash",),
+        query_path="bash/curl_pipe_sh.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="Unverified Remote Script Execution (curl/wget | sh)",
+        explanation="Piping remote downloads straight into sh/bash skips checksum verification and risks MITM/tampering.",
+        suggested_fix="Download, verify SHA-256 checksum or signature, then execute.",
+    ),
+    # Vue & Svelte templates
+    DeclarativeRuleSpec(
+        rule_id="vue.v-html-xss",
+        languages=("vue",),
+        query_path="vue/v_html_xss.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="Potential DOM XSS via Vue v-html",
+        explanation="v-html renders unescaped raw HTML into the DOM and exposes XSS if fed untrusted data.",
+        suggested_fix="Use text interpolation (`{{ value }}`) or sanitize with DOMPurify first.",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="svelte.raw-html-xss",
+        languages=("svelte",),
+        query_path="svelte/raw_html_xss.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="Potential DOM XSS via Svelte {@html}",
+        explanation="{@html} injects raw HTML without escaping and risks XSS if inputs are untrusted.",
+        suggested_fix="Render text nodes or sanitize HTML with DOMPurify before {@html}.",
+    ),
+    # SQL
+    DeclarativeRuleSpec(
+        rule_id="sql.delete-without-where",
+        languages=("sql",),
+        query_path="sql/delete_without_where.scm",
+        capture_name="match",
+        category=FindingCategory.LOGIC,
+        severity=Severity.HIGH,
+        title="Unqualified DELETE Without WHERE Clause",
+        explanation="Executing DELETE without a WHERE filter deletes every row in the target table.",
+        suggested_fix="Add an explicit WHERE predicate or use TRUNCATE deliberately with safeguards.",
+        predicate=_is_sql_delete_without_where,
+    ),
+    DeclarativeRuleSpec(
+        rule_id="sql.select-star",
+        languages=("sql",),
+        query_path="sql/select_star.scm",
+        capture_name="match",
+        category=FindingCategory.ANTI_BLOAT,
+        severity=Severity.LOW,
+        title="Broad SELECT * Column Projection",
+        explanation="SELECT * couples callers to physical table layout and risks leaking unintended columns.",
+        suggested_fix="Enumerate required columns explicitly in SELECT.",
+    ),
+    # HCL / Terraform
+    DeclarativeRuleSpec(
+        rule_id="hcl.public-cidr-ingress",
+        languages=("hcl",),
+        query_path="hcl/public_cidr.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="Overly Permissive CIDR (0.0.0.0/0)",
+        explanation="Allowing 0.0.0.0/0 in security group or firewall CIDR blocks exposes network surfaces publicly.",
+        suggested_fix="Restrict cidr_blocks to approved VPC CIDRs or explicit load balancer security groups.",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="hcl.public-storage-acl",
+        languages=("hcl",),
+        query_path="hcl/public_acl.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Public Storage Bucket ACL",
+        explanation="Setting bucket ACL to public-read or public-read-write exposes storage objects to the internet.",
+        suggested_fix="Set acl = 'private' and enforce Block Public Access policies.",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="hcl.wildcard-iam-policy",
+        languages=("hcl",),
+        query_path="hcl/wildcard_iam.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="Wildcard IAM Permissions",
+        explanation="Granting wildcard (*) IAM actions violates least privilege.",
+        suggested_fix="Scope IAM policy actions to specific least-privilege operations.",
+        predicate=_is_hcl_wildcard_iam,
+    ),
+    # Dockerfile
+    DeclarativeRuleSpec(
+        rule_id="dockerfile.curl-pipe-shell",
+        languages=("dockerfile",),
+        query_path="dockerfile/curl_pipe_sh.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="Unverified Remote Script Execution in Dockerfile RUN",
+        explanation="Piping curl/wget output straight into sh/bash inside image builds risks supply-chain tampering.",
+        suggested_fix="Verify file checksums (sha256sum) before executing downloaded scripts.",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="dockerfile.latest-base-tag",
+        languages=("dockerfile",),
+        query_path="dockerfile/latest_tag.scm",
+        capture_name="match",
+        category=FindingCategory.ANTI_BLOAT,
+        severity=Severity.LOW,
+        title="Unpinned :latest Base Image Tag",
+        explanation="Using FROM ...:latest makes container builds non-reproducible across builds.",
+        suggested_fix="Pin base images to an explicit version tag or immutable SHA-256 digest.",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="dockerfile.root-user",
+        languages=("dockerfile",),
+        query_path="dockerfile/root_user.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.MEDIUM,
+        title="Container Configured to Run as Root User",
+        explanation="Explicitly switching to USER root increases blast radius if the container process is compromised.",
+        suggested_fix="Drop privileges with a non-root USER (e.g., 65534:65534) before ENTRYPOINT/CMD.",
+    ),
+    # Solidity
+    DeclarativeRuleSpec(
+        rule_id="solidity.tx-origin-auth",
+        languages=("solidity",),
+        query_path="solidity/tx_origin.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.CRITICAL,
+        title="Phishing-Vulnerable Authentication Using tx.origin",
+        explanation="Authorizing callers with tx.origin enables phishing attacks where malicious contracts forward user transactions.",
+        suggested_fix="Use msg.sender instead of tx.origin for authorization checks.",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="solidity.delegatecall-risk",
+        languages=("solidity",),
+        query_path="solidity/delegatecall.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="Arbitrary Storage / Execution Risk via delegatecall",
+        explanation="delegatecall executes target bytecode in the caller contract's storage context.",
+        suggested_fix="Restrict delegatecall targets to immutable, audited implementation addresses.",
+    ),
+    DeclarativeRuleSpec(
+        rule_id="solidity.selfdestruct-usage",
+        languages=("solidity",),
+        query_path="solidity/selfdestruct.scm",
+        capture_name="match",
+        category=FindingCategory.SECURITY,
+        severity=Severity.HIGH,
+        title="Deprecated Destructive selfdestruct Call",
+        explanation="selfdestruct is deprecated (EIP-6049/6780) and introduces irreversible contract state/fund risks.",
+        suggested_fix="Remove selfdestruct and use pausable/upgradeable access controls instead.",
     ),
 )
 

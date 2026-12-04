@@ -19,6 +19,20 @@ LSP_SERVER_PRESETS: dict[str, dict[str, Any]] = {
     "csharp": {"server": "csharp-ls", "args": []},
     "ruby": {"server": "solargraph", "args": ["stdio"]},
     "php": {"server": "intelephense", "args": ["--stdio"]},
+    "kotlin": {"server": "kotlin-language-server", "args": []},
+    "swift": {"server": "sourcekit-lsp", "args": []},
+    "scala": {"server": "metals", "args": []},
+    "dart": {"server": "dart", "args": ["language-server", "--protocol=lsp"]},
+    "elixir": {"server": "elixir-ls", "args": []},
+    "zig": {"server": "zls", "args": []},
+    "lua": {"server": "lua-language-server", "args": []},
+    "bash": {"server": "bash-language-server", "args": ["start"]},
+    "vue": {"server": "vue-language-server", "args": ["--stdio"]},
+    "svelte": {"server": "svelteserver", "args": ["--stdio"]},
+    "sql": {"server": "sql-language-server", "args": ["up", "--method", "stdio"]},
+    "hcl": {"server": "terraform-ls", "args": ["serve"]},
+    "dockerfile": {"server": "docker-langserver", "args": ["--stdio"]},
+    "solidity": {"server": "nomicfoundation-solidity-language-server", "args": ["--stdio"]},
 }
 
 

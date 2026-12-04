@@ -61,6 +61,21 @@ _SECURITY_SENSITIVE_TOKENS = (
     "passthru",
     "proc_open",
     "unserialize",
+    "processbuilder",
+    "try!",
+    "unsafebitcast",
+    "code.eval_string",
+    "binary_to_term",
+    "@cimport",
+    "os.execute",
+    "io.popen",
+    "v-html",
+    "@html",
+    "0.0.0.0/0",
+    "public-read",
+    "tx.origin",
+    "delegatecall",
+    "selfdestruct",
 )
 
 

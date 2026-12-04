@@ -43,6 +43,48 @@ _LANGUAGE_CHECKLISTS = {
     "php": (
         "PHP checks: avoid shell_exec/system/eval on untrusted data, pass allowed_classes => false or use json_decode instead of unserialize."
     ),
+    "kotlin": (
+        "Kotlin checks: avoid !! non-null assertions on untrusted inputs, parameterize SQL queries, avoid Runtime.exec, and never swallow exceptions in empty catch blocks."
+    ),
+    "swift": (
+        "Swift checks: avoid force-unwrap (!) and try! on fallible inputs, audit unsafe pointers, and validate Process arguments."
+    ),
+    "scala": (
+        "Scala checks: avoid SQL string interpolation in execute/raw queries, avoid Runtime.exec, and avoid empty catch case clauses."
+    ),
+    "dart": (
+        "Dart checks: parameterize rawQuery/execute SQL, validate Process.run inputs, and avoid empty catch blocks."
+    ),
+    "elixir": (
+        "Elixir checks: avoid Code.eval_string, pass [:safe] to :erlang.binary_to_term (or use JSON), and validate System.cmd arguments."
+    ),
+    "zig": (
+        "Zig checks: propagate errors with try rather than catch {}, check slice bounds, and isolate @cImport FFI pointers."
+    ),
+    "lua": (
+        "Lua checks: avoid os.execute/io.popen on untrusted strings and replace load()/loadstring() with structured data."
+    ),
+    "bash": (
+        "Shell/Bash checks: quote variable expansions (\"$var\"), avoid eval, and never pipe unverified remote curl/wget output into sh/bash."
+    ),
+    "vue": (
+        "Vue SFC checks: avoid v-html XSS without DOMPurify sanitization and validate <script> inputs at boundaries."
+    ),
+    "svelte": (
+        "Svelte checks: avoid {@html} XSS without DOMPurify sanitization and validate <script> inputs at boundaries."
+    ),
+    "sql": (
+        "SQL checks: require WHERE clauses on DELETE/UPDATE, avoid SELECT *, and verify migration idempotency."
+    ),
+    "hcl": (
+        "Terraform/HCL checks: disallow 0.0.0.0/0 public ingress, avoid public-read storage ACLs, and scope IAM actions away from wildcards (*)."
+    ),
+    "dockerfile": (
+        "Dockerfile checks: pin non-latest base image tags, verify remote downloads instead of curl | sh, and run as non-root USER."
+    ),
+    "solidity": (
+        "Solidity checks: use msg.sender instead of tx.origin, protect external delegatecall targets, guard against reentrancy (CEI pattern), and avoid selfdestruct."
+    ),
 }
 
 _INSTRUCTION_CANDIDATES = ("AGENTS.md", "CLAUDE.md", ".sentinel/instructions.md")

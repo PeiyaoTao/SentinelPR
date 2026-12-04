@@ -3,6 +3,7 @@
 import fnmatch
 from functools import lru_cache
 from pathlib import PurePosixPath
+import re
 from typing import Optional
 
 from sentinel.languages.base import LanguageProfile, ParsedUnit, SyntaxAdapter
@@ -30,8 +31,12 @@ def supported_extensions() -> frozenset[str]:
 
 
 def get_language_for_path(path: str) -> Optional[str]:
-    """Resolve canonical language name from a file path suffix, or None if unsupported."""
-    suffix = PurePosixPath(path.replace("\\", "/")).suffix.lower()
+    """Resolve canonical language name from a file path suffix or basename, or None if unsupported."""
+    posix = PurePosixPath(path.replace("\\", "/"))
+    name = posix.name
+    if name == "Dockerfile" or name.startswith("Dockerfile."):
+        return "dockerfile"
+    suffix = posix.suffix.lower()
     return _EXTENSION_TO_LANGUAGE.get(suffix)
 
 
@@ -108,6 +113,45 @@ def _parse_snippet_for_rules(adapter: SyntaxAdapter, symbol: ASTSymbolScope) -> 
     return unit, symbol.start_line - 1
 
 
+_SFC_SCRIPT_RE = re.compile(r"<script\b[^>]*>(.*?)</script>", re.IGNORECASE | re.DOTALL)
+
+
+def _evaluate_sfc_embedded_scripts(
+    sym: ASTSymbolScope,
+    *,
+    category: FindingCategory,
+) -> list[Finding]:
+    """Extract Vue/Svelte <script> blocks and run TypeScript declarative rules with exact line offsets."""
+    findings: list[Finding] = []
+    ts_adapter = get_adapter_by_name("typescript")
+    for match in _SFC_SCRIPT_RE.finditer(sym.code_snippet):
+        script_body = match.group(1)
+        if not script_body.strip():
+            continue
+        start_offset = sym.start_line - 1 + sym.code_snippet[: match.start(1)].count("\n")
+        ts_sym = ASTSymbolScope(
+            symbol_name=sym.symbol_name,
+            symbol_type=sym.symbol_type,
+            language="typescript",
+            file_path=sym.file_path,
+            start_line=start_offset + 1,
+            end_line=start_offset + max(1, len(script_body.splitlines())),
+            code_snippet=script_body,
+            trust_zone=sym.trust_zone,
+            imports=sym.imports,
+        )
+        ts_unit = ts_adapter.parse(sym.file_path, script_body)
+        findings.extend(
+            ts_adapter.run_declarative_rules(
+                ts_unit,
+                [ts_sym],
+                categories={category},
+                line_offset=start_offset,
+            )
+        )
+    return findings
+
+
 def evaluate_declarative_rules_for_symbols(
     symbols: list[ASTSymbolScope],
     *,
@@ -138,15 +182,18 @@ def evaluate_declarative_rules_for_symbols(
                     line_offset=0,
                 )
             )
-            continue
-        for sym in file_symbols:
-            snippet_unit, offset = _parse_snippet_for_rules(adapter, sym)
-            findings.extend(
-                adapter.run_declarative_rules(
-                    snippet_unit,
-                    [sym],
-                    categories={category},
-                    line_offset=offset,
+        else:
+            for sym in file_symbols:
+                snippet_unit, offset = _parse_snippet_for_rules(adapter, sym)
+                findings.extend(
+                    adapter.run_declarative_rules(
+                        snippet_unit,
+                        [sym],
+                        categories={category},
+                        line_offset=offset,
+                    )
                 )
-            )
+        if adapter.profile.name in {"vue", "svelte"}:
+            for sym in file_symbols:
+                findings.extend(_evaluate_sfc_embedded_scripts(sym, category=category))
     return findings

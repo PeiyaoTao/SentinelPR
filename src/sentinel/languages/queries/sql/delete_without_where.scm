@@ -1,0 +1,2 @@
+(statement
+  (delete)) @match
