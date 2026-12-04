@@ -348,15 +348,15 @@ def test_explicit_incomplete_reasons_for_missing_offline_deps_and_unsupported_bu
     bazel_rep = run_checks(bazel_dir, ["build"], runner=FakeContainerRunner(lambda **kw: ContainerResult(returncode=0, stdout=b"SENTINEL_NO_BUILD\n")))
     assert bazel_rep.results[0].status == "incomplete" and "Bazel: BUILD.bazel" in bazel_rep.results[0].summary
 
-    # 3. Completely unsupported ecosystem (Swift Package.swift)
-    swift_dir = tmp_path / "swift_app"
-    swift_dir.mkdir()
-    (swift_dir / "Package.swift").write_text("// swift-tools-version:5.9\n", encoding="utf-8")
-    swift_rep = run_checks(swift_dir, ["lint", "dependencies", "secrets"])
-    swift_by = {r.name: r for r in swift_rep.results}
-    assert swift_by["lint"].status == "incomplete" and "Swift: Package.swift" in swift_by["lint"].summary
-    assert swift_by["dependencies"].status == "incomplete" and "Swift: Package.swift" in swift_by["dependencies"].summary
-    assert swift_by["secrets"].status == "passed"
+    # 3. Completely unsupported ecosystem (Haskell stack.yaml)
+    hs_dir = tmp_path / "haskell_app"
+    hs_dir.mkdir()
+    (hs_dir / "stack.yaml").write_text("resolver: lts-22.0\n", encoding="utf-8")
+    hs_rep = run_checks(hs_dir, ["lint", "dependencies", "secrets"])
+    hs_by = {r.name: r for r in hs_rep.results}
+    assert hs_by["lint"].status == "incomplete" and "Haskell: stack.yaml" in hs_by["lint"].summary
+    assert hs_by["dependencies"].status == "incomplete" and "Haskell: stack.yaml" in hs_by["dependencies"].summary
+    assert hs_by["secrets"].status == "passed"
 
     # 4. Offline missing packages across Go / Rust / Java / SBT / Ruby / PHP
     go_dir = tmp_path / "go_missing"

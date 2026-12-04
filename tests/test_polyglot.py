@@ -327,12 +327,12 @@ def test_polyglot_repository_review(tmp_path):
     )
     (tmp_path / "go.mod").write_text("module example.com/app\n\ngo 1.22\n", encoding="utf-8")
     (tmp_path / "README.md").write_text("# Polyglot Repo\n", encoding="utf-8")
-    (tmp_path / "Widget.vue").write_text("<template><div/></template>\n", encoding="utf-8")
+    (tmp_path / "Main.hs").write_text('main :: IO ()\nmain = putStrLn "ok"\n', encoding="utf-8")
 
     state = review_repository(tmp_path, config=SentinelConfig(provider="heuristics"))
     report = state["consolidated_report"]
     assert set(report.repository_inventory.analyzed_files) == {"src/main.ts", "src/main.test.ts"}
-    assert "Widget.vue" in report.uninspected_files
+    assert "Main.hs" in report.uninspected_files
     assert "go.mod" in report.repository_inventory.context_files
     assert report.review_outcome == ReviewOutcome.CHANGES_REQUIRED
     assert "Source files statically analyzed: **2**" in report.summary_markdown

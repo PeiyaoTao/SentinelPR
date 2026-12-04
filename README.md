@@ -1,16 +1,16 @@
 # SentinelPR
 
-Polyglot code review for pull requests and whole repositories across **12 programming languages**, with optional LLM advice and hardened offline executable validation.
+Polyglot code review for pull requests and whole repositories across **26 programming languages and IaC/DSL formats**, with optional LLM advice and hardened offline executable validation.
 
 SentinelPR combines deterministic AST / Tree-sitter code rules, an adversarial evidence gate, isolated container reproduction, contextual model review, and Markdown/JSON/SARIF/HTML reports. It distinguishes blocking code findings from advisory design suggestions and records why candidates were retained or rejected.
 
 ## What it does
 
-- Reviews changed code or whole projects across **12 languages**: Python, JavaScript, TypeScript, TSX, Go, Rust, Java, C, C++, C#, Ruby, and PHP.
-- Runs 34 declarative Tree-sitter `.scm` rules plus Python AST checks, trust-zone classification (`PERIMETER`, `INTERNAL_CORE`, `INTER_MODULE`), security/secret checks, and architectural/structural specialists.
+- Reviews changed code or whole projects across **26 languages & DSLs**: Python, JavaScript, TypeScript, TSX, Vue, Svelte, Go, Rust, Java, Kotlin, Swift, Scala, Dart, Elixir, Zig, C, C++, C#, Ruby, PHP, Lua, Bash/Shell, SQL, HCL/Terraform, Dockerfile, and Solidity.
+- Runs **69 declarative Tree-sitter `.scm` rules** (including embedded `<script>` TypeScript rules inside Vue/Svelte SFCs) plus Python AST checks, trust-zone classification (`PERIMETER`, `INTERNAL_CORE`, `INTER_MODULE`), security/secret checks, and architectural/structural specialists.
 - Uses optional LLM review to evaluate candidates and recommend a change, keep an implementation, or explain missing context.
-- Supports offline containerized linting, type checking, tests, builds, pure-static lockfile CVE auditing, and secret scanning across 9 toolchains (`python`, `node`, `go`, `rust`, `java`, `ruby`, `php`, `csharp`, `cpp`), plus 12-language isolated reproduction sandboxes.
-- Explicitly discloses unsupported languages, build systems (e.g. Meson, Bazel, Gradle, SBT), and missing offline dependencies as `INCOMPLETE_REVIEW` / `incomplete` rather than failing silently.
+- Supports offline containerized linting, type checking, tests, builds, pure-static lockfile CVE auditing, and secret scanning across **19 toolchains** (`python`, `node`, `go`, `rust`, `java`, `kotlin`, `swift`, `scala`, `dart`, `elixir`, `zig`, `ruby`, `php`, `csharp`, `cpp`, `lua`, `shell`, `solidity`, `iac`), plus isolated reproduction sandboxes across all runnable imperative/SFC targets.
+- Explicitly discloses unsupported languages, platform/SDK restrictions (Apple UIKit/SwiftUI/AppKit, Flutter SDK, uncached Gradle/SBT, declarative IaC/EVM boundaries), unsupported build systems (e.g. Meson, Bazel), and missing offline dependencies as `INCOMPLETE_REVIEW` / `incomplete` rather than failing silently.
 - Exports offline HTML reports, JSONL execution traces, and review packets for your existing coding agent.
 - Exposes a zero-dependency local `stdio` MCP server (`python -m sentinel.mcp_server`) plus optional polyglot LSP/MCP context injection (`PolyglotLSPBridge`).
 - Includes labelled offline Python and 8-language polyglot AACR-Bench benchmarks enforced in CI.
@@ -40,7 +40,7 @@ This repository command performs static review without model calls or project ex
 ## Common commands
 
 ```sh
-# Whole-project review across all 12 supported languages
+# Whole-project review across all 26 supported languages & DSLs
 python -m sentinel.cli --repo /path/to/project --provider heuristics --markdown review.md --sarif review.sarif
 
 # Tracked working-tree changes against HEAD
@@ -86,7 +86,7 @@ Use the maintained workflow files:
 | Review with an existing coding agent | [Delegation](docs/delegation.md) |
 | Develop, test, and compare advice models | [Development](docs/development.md) |
 | Architecture, harness, orchestration, and MCP roadmap (Phases 1–4 implemented) | [Roadmap](docs/roadmap.md) |
-| 12-language polyglot adaptation architecture and milestone status | [Multi-language Plan](docs/multi-language-plan.md) |
+| 26-language polyglot adaptation architecture and milestone status | [Multi-language Plan](docs/multi-language-plan.md) |
 | Domain glossary and architecture decision records | [Glossary](GLOSSARY.md) · [ADRs](docs/adr/0001-subprocess-llm-transport.md) |
 
 The workflow files are the source of truth for YAML configuration. The guides explain their behavior rather than duplicating their contents.

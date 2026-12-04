@@ -2,7 +2,7 @@
 
 [Back to README](../README.md) · [Outcome meanings](reports.md) · [GitHub execution](github-actions.md)
 
-Repository review is static by default. `--checks` explicitly runs validation tools and attaches their results to the final report. Locally it requires `--repo`; the GitHub PR entry point runs checks against the full immutable head snapshot. Use `--toolchain auto|python|node|go|rust|java|ruby|php|csharp|cpp` to select or override the ecosystem adapter (`auto` inspects `pyproject.toml`, `go.mod`, `Cargo.toml`, `pom.xml`/`build.gradle`, `*.csproj`/`*.sln`, `Gemfile`, `composer.json`, `package.json`, and `CMakeLists.txt`/`conan.lock`/`vcpkg.json`/`Makefile`).
+Repository review is static by default. `--checks` explicitly runs validation tools and attaches their results to the final report. Locally it requires `--repo`; the GitHub PR entry point runs checks against the full immutable head snapshot. Use `--toolchain auto|python|node|go|rust|java|kotlin|swift|scala|dart|elixir|zig|ruby|php|csharp|cpp|lua|shell|solidity|iac` to select or override the ecosystem adapter (`auto` inspects language manifests such as `pyproject.toml`, `go.mod`, `Cargo.toml`, `gradle.lockfile`, `Package.swift`, `build.sbt`, `pom.xml`, `pubspec.yaml`, `mix.exs`, `build.zig`, `*.csproj`, `Gemfile`, `composer.json`, `package.json`, `foundry.toml`, `CMakeLists.txt`, `Dockerfile`, `*.tf`, `*.sql`).
 
 ## Prepare and run
 
@@ -22,7 +22,7 @@ docker build -f Dockerfile.checks.cpp -t sentinel-checks-cpp:local .
 python -m sentinel.cli --repo . --provider heuristics --checks all --markdown review.md --sarif review.sarif
 ```
 
-The repository ships 9 hardened offline images ([Dockerfile.checks](../Dockerfile.checks), [Dockerfile.checks.node](../Dockerfile.checks.node), [Dockerfile.checks.go](../Dockerfile.checks.go), [Dockerfile.checks.rust](../Dockerfile.checks.rust), [Dockerfile.checks.java](../Dockerfile.checks.java), [Dockerfile.checks.ruby](../Dockerfile.checks.ruby), [Dockerfile.checks.php](../Dockerfile.checks.php), [Dockerfile.checks.csharp](../Dockerfile.checks.csharp), and [Dockerfile.checks.cpp](../Dockerfile.checks.cpp)) covering all 12 registered languages for both offline checks and isolated dynamic reproduction sandboxes (`execute_test_script`). Supply custom tags with `--check-image YOUR_IMAGE`; the runner never installs packages or runs `postinstall` hooks while executing the target.
+The repository ships 19 hardened offline images (`Dockerfile.checks` plus `Dockerfile.checks.{node,go,rust,java,kotlin,swift,scala,dart,elixir,zig,ruby,php,csharp,cpp,lua,shell,solidity,iac}`) covering all 26 registered languages/DSLs for offline checks and isolated reproduction sandboxes (`execute_test_script`). Extended adapters fail closed as `incomplete` when platform/external limits apply (e.g., Apple `UIKit`/`SwiftUI`/`AppKit` on Linux Swift containers, Flutter SDK imports in Dart, uncached Gradle/SBT builds, external Solidity imports, or Terraform/provider-dependent plans). Supply custom tags with `--check-image YOUR_IMAGE`; the runner never installs packages or runs `postinstall` hooks while executing the target.
 
 ```sh
 python -m sentinel.cli --repo . --provider heuristics --checks dependencies,secrets
@@ -45,6 +45,10 @@ python -m sentinel.cli --repo /path/to/cpp-app --toolchain cpp --checks lint,typ
 | `build` | `python -m build --no-isolation` | `tsc --noEmit` | `go build ./...` | `cargo build --offline` | `mvn -B -o package -DskipTests` | `ruby -c` | `php -l` | `dotnet build --source /opt/nuget` | `cmake --build` / `make` |
 | `dependencies` | `pip-audit` | Static `package-lock.json` → OSV | Static `go.sum` → OSV | Static `Cargo.lock` → OSV | Static `pom.xml` → OSV | Static `Gemfile.lock` → OSV | Static `composer.lock` → OSV | Static `packages.lock.json` → OSV | Static `conan.lock` / `vcpkg.json` → OSV |
 | `secrets` | Universal | Universal | Universal | Universal | Universal | Universal | Universal | Universal | Universal |
+
+Extended toolchains (`kotlin`, `swift`, `scala`, `dart`, `elixir`, `zig`, `lua`, `shell`, `solidity`, `iac`):
+- Compilers / linters in offline containers: `kotlinc`, `swift build` / `swiftc` (non-Apple SDK targets), `scalac` (with SBT `build.sbt` fail-closed boundary), `dart analyze` / `dart test` (non-Flutter CLI/server targets), `mix` / `elixirc`, `zig ast-check` / `zig build` / `zig test`, `luac -p` / `lua`, `shellcheck` / `bash -n`, `solcjs`, and `sqlite3 :memory:` / `Dockerfile` `FROM` validation.
+- Pure-static lockfile CVE parsers also cover `gradle.lockfile` (`Maven`), `Package.resolved` (`SwiftURL`), `pubspec.lock` (`Pub`), and `mix.lock` (`Hex`).
 
 ## Execution boundaries
 
