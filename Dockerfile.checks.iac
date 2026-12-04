@@ -1,6 +1,12 @@
-# Hardened offline IaC & SQL validation image (sqlite3 + shell).
-FROM alpine:3.20
-RUN apk add --no-cache sqlite bash
-ENV HOME=/tmp
+# Hardened offline IaC & SQL validation image (hadolint + tflint + sqlfluff + sqlite3).
+FROM python:3.11-slim
+COPY --from=hadolint/hadolint:latest-alpine /bin/hadolint /usr/local/bin/hadolint
+COPY --from=ghcr.io/terraform-linters/tflint:latest /usr/local/bin/tflint /usr/local/bin/tflint
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends sqlite3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir sqlfluff==3.2.5
+ENV HOME=/tmp \
+    TFLINT_PLUGIN_DIR=/tmp/.tflint.d/plugins
 WORKDIR /tmp
 USER 65534:65534

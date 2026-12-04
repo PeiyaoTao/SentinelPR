@@ -12,7 +12,7 @@ from sentinel.checks._common import (
 )
 from sentinel.checks.lockfile_audit import VulnerabilityQuerier, audit_lockfile
 from sentinel.checks.models import CheckIssue, CheckName, CheckResult
-from sentinel.container import ContainerResult, ContainerRunner, DockerContainerRunner
+from sentinel.container import ContainerResult, ContainerRunner, DockerContainerRunner, is_docker_image_present
 
 _KOTLIN_DIAG_RE = re.compile(r"^(.+?\.kt):(\d+):\d+:\s+(?:error|warning):\s+", re.MULTILINE)
 _SWIFT_DIAG_RE = re.compile(r"^(.+?\.swift):(\d+):\d+:\s+(?:error|warning):\s+", re.MULTILINE)
@@ -24,7 +24,10 @@ _ZIG_DIAG_RE = re.compile(r"^([^\s:]+\.zig):(\d+):\d+:\s+(?:error|warning|note):
 _LUA_DIAG_RE = re.compile(r"^luac:\s+([^:]+):(\d+):", re.MULTILINE)
 _SHELL_DIAG_RE = re.compile(r"^(.+?\.(?:sh|bash)):(\d+):\d+:\s+(?:error|warning|note):", re.MULTILINE)
 _SOL_DIAG_RE = re.compile(r"-->\s+([^\s:]+):(\d+):\d+", re.MULTILINE)
-_IAC_DIAG_RE = re.compile(r"^([^\s:]+\.(?:sql|tf|hcl)|Dockerfile[^\s:]*):(\d+):", re.MULTILINE)
+_IAC_DIAG_RE = re.compile(
+    r"(?:^(?:[^\s:]*::(?:error|warning)[^,\n]*,file=([^\s,]+),line=(\d+))|^([^\s:]+):(\d+)(?::\d+)?(?:[:\s]|$))",
+    re.MULTILINE,
+)
 
 _APPLE_SDK_MARKERS = (
     "import SwiftUI",
@@ -63,7 +66,18 @@ def _extract_issues(
 ) -> list[CheckIssue]:
     seen: set[tuple[str, int]] = set()
     issues: list[CheckIssue] = []
-    for raw_path, raw_line in pattern.findall(text):
+    for groups in pattern.findall(text):
+        pairs = (
+            [(groups[i], groups[i + 1]) for i in range(0, len(groups), 2) if groups[i] and groups[i + 1]]
+            if isinstance(groups, tuple)
+            else []
+        )
+        if not pairs and isinstance(groups, tuple) and len(groups) >= 2:
+            raw_path, raw_line = groups[0], groups[1]
+        elif pairs:
+            raw_path, raw_line = pairs[0]
+        else:
+            continue
         path = _safe_rel_path(raw_path)
         line = int(raw_line)
         if path is None or (path, line) in seen:
@@ -198,7 +212,7 @@ class _BaseExtendedToolchain:
 
 
 class KotlinToolchain(_BaseExtendedToolchain):
-    """Offline container toolchain for Kotlin (kotlinc + Gradle lockfile audit)."""
+    """Offline container toolchain for Kotlin (kotlinc, standalone JUnit 5, and Gradle offline audit)."""
 
     name = "kotlin"
     _default_image = "sentinel-checks-kotlin:local"
@@ -222,10 +236,37 @@ class KotlinToolchain(_BaseExtendedToolchain):
     ) -> CheckResult:
         has_gradle = (root / "build.gradle.kts").is_file() or (root / "build.gradle").is_file()
         if name == "tests":
-            return CheckResult(
-                name=name,
-                status="incomplete",
-                summary="Kotlin Gradle/JUnit test execution requires pre-cached Gradle dependencies in a custom image derived from Dockerfile.checks.kotlin.",
+            if has_gradle:
+                cmd = [
+                    "sh",
+                    "-c",
+                    "(test -d /opt/gradle && cp -r /opt/gradle /tmp/.gradle || true) && gradle --offline --no-daemon test",
+                ]
+            else:
+                cmd = [
+                    "sh",
+                    "-c",
+                    (
+                        'files=$(find . -name "*.kt" | sort); test -n "$files" || exit 64; '
+                        "mkdir -p /tmp/kotlin_out && "
+                        "kotlinc -cp /opt/junit/junit-platform-console-standalone.jar $files -d /tmp/kotlin_out && "
+                        'java -jar /opt/junit/junit-platform-console-standalone.jar execute --class-path "/tmp/kotlin_out:/opt/kotlinc/lib/kotlin-stdlib.jar" --scan-class-path=/tmp/kotlin_out --include-classname ".*" --fail-if-no-tests'
+                    ),
+                ]
+            res = self._run_cmd(root, image, timeout, cmd, runner)
+            text = res.stdout.decode("utf-8", errors="replace")
+            if not has_gradle and res.returncode == 2 and "0 tests found" in text:
+                return CheckResult(
+                    name=name,
+                    status="incomplete",
+                    summary="No JUnit 5 tests found in Kotlin sources.",
+                )
+            missing_tokens = ("No cached version", "in offline mode", "Could not resolve", "Plugin [") if has_gradle else ()
+            return self._classify_result(
+                name,
+                res,
+                missing_dep_tokens=missing_tokens,
+                missing_dep_summary="Kotlin Gradle dependencies are not pre-cached in the offline container (/opt/gradle); derive an image from Dockerfile.checks.kotlin with cached jars.",
             )
         if has_gradle and not _has_source(root, (".kt",), ("src", "app")):
             return CheckResult(
@@ -237,14 +278,14 @@ class KotlinToolchain(_BaseExtendedToolchain):
         cmd = [
             "sh",
             "-c",
-            f'files=$(find . -name "*.kt" | sort); test -n "$files" || exit 64; mkdir -p /tmp/kotlin_out && kotlinc $files -d {target}',
+            f'files=$(find . -name "*.kt" | sort); test -n "$files" || exit 64; mkdir -p /tmp/kotlin_out && kotlinc -cp /opt/junit/junit-platform-console-standalone.jar $files -d {target}',
         ]
         res = self._run_cmd(root, image, timeout, cmd, runner)
-        missing_tokens = ("Unresolved reference", "does not exist", "Cannot access") if has_gradle else ()
+        compile_missing_tokens: tuple[str, ...] = ("Unresolved reference", "does not exist", "Cannot access") if has_gradle else ()
         return self._classify_result(
             name,
             res,
-            missing_dep_tokens=missing_tokens,
+            missing_dep_tokens=compile_missing_tokens,
             missing_dep_summary="Kotlin Gradle dependencies are not pre-cached in the offline container; derive an image from Dockerfile.checks.kotlin with cached jars.",
         )
 
@@ -340,15 +381,31 @@ class ScalaToolchain(_BaseExtendedToolchain):
                 summary="SBT (build.sbt) offline container validation requires pre-cached SBT/Coursier dependencies; compile standalone .scala sources or derive a custom image from Dockerfile.checks.scala.",
             )
         if name == "tests":
-            return CheckResult(
-                name=name,
-                status="incomplete",
-                summary="Scala offline container validates compilation via scalac; test suites require an SBT/Coursier cache image.",
-            )
+            cmd = [
+                "sh",
+                "-c",
+                (
+                    'files=$(find . -name "*.scala" | sort); test -n "$files" || exit 64; '
+                    "mkdir -p /tmp/scala_out && "
+                    "scalac -cp /opt/junit/junit-platform-console-standalone.jar -d /tmp/scala_out $files && "
+                    'cp_jars=$(echo /opt/scala3/lib/*.jar | tr " " ":") && '
+                    'java -cp "/tmp/scala_out:${cp_jars}:/opt/junit/junit-platform-console-standalone.jar" '
+                    "org.junit.platform.console.ConsoleLauncher execute --scan-class-path=/tmp/scala_out --include-classname \".*\" --fail-if-no-tests"
+                ),
+            ]
+            res = self._run_cmd(root, image, timeout, cmd, runner)
+            text = res.stdout.decode("utf-8", errors="replace")
+            if res.returncode == 2 and "0 tests found" in text:
+                return CheckResult(
+                    name=name,
+                    status="incomplete",
+                    summary="No JUnit 5 tests found in standalone Scala sources.",
+                )
+            return self._classify_result(name, res)
         cmd = [
             "sh",
             "-c",
-            'files=$(find . -name "*.scala" | sort); test -n "$files" || exit 64; mkdir -p /tmp/scala_out && scalac -d /tmp/scala_out $files',
+            'files=$(find . -name "*.scala" | sort); test -n "$files" || exit 64; mkdir -p /tmp/scala_out && scalac -cp /opt/junit/junit-platform-console-standalone.jar -d /tmp/scala_out $files',
         ]
         res = self._run_cmd(root, image, timeout, cmd, runner)
         return self._classify_result(name, res)
@@ -377,12 +434,44 @@ class DartToolchain(_BaseExtendedToolchain):
         requirements: str,
         runner: Optional[ContainerRunner],
     ) -> CheckResult:
-        if _any_file_contains(root, ("pubspec.yaml", "*.dart"), _FLUTTER_MARKERS[:2]):
-            return CheckResult(
-                name=name,
-                status="incomplete",
-                summary="Flutter SDK projects require Android/iOS/Desktop Flutter toolchains outside the lightweight Dart CLI container.",
+        is_flutter = _any_file_contains(root, ("pubspec.yaml", "*.dart"), _FLUTTER_MARKERS[:2])
+        target_image = image
+        if is_flutter:
+            use_flutter_img = (
+                "flutter" in image.lower()
+                or (runner is not None and image == self._default_image)
+                or (image == self._default_image and is_docker_image_present("sentinel-checks-flutter:local"))
             )
+            if runner is None and "flutter" not in image.lower():
+                if not is_docker_image_present("sentinel-checks-flutter:local"):
+                    return CheckResult(
+                        name=name,
+                        status="incomplete",
+                        summary=(
+                            "Flutter SDK projects require Dockerfile.checks.flutter (`sentinel-checks-flutter:local` or `--check-image`); "
+                            "only lightweight Dart CLI container checks ran."
+                        ),
+                    )
+                target_image = "sentinel-checks-flutter:local"
+            elif not use_flutter_img:
+                return CheckResult(
+                    name=name,
+                    status="incomplete",
+                    summary="Flutter SDK projects require an image built from Dockerfile.checks.flutter.",
+                )
+            cmd = (
+                ["flutter", "test", "--no-pub"]
+                if name == "tests"
+                else ["flutter", "analyze", "--no-pub"]
+            )
+            res = self._run_cmd(root, target_image, timeout, cmd, runner)
+            return self._classify_result(
+                name,
+                res,
+                missing_dep_tokens=("Target of URI doesn't exist: 'package:", "No .dart_tool/package_config.json"),
+                missing_dep_summary="Flutter Pub packages are not pre-cached in the offline container (.dart_tool/package_config.json missing).",
+            )
+
         has_pubspec = (root / "pubspec.yaml").is_file()
         if has_pubspec and name == "tests":
             cmd = ["dart", "test"]
@@ -390,14 +479,14 @@ class DartToolchain(_BaseExtendedToolchain):
             cmd = ["dart", "analyze"]
         else:
             cmd = ["sh", "-c", 'files=$(find . -name "*.dart" | sort); test -n "$files" || exit 64; dart analyze $files']
-        res = self._run_cmd(root, image, timeout, cmd, runner)
+        res = self._run_cmd(root, target_image, timeout, cmd, runner)
         result = self._classify_result(
             name,
             res,
             missing_dep_tokens=("Target of URI doesn't exist: 'package:", "Could not resolve", "Failed host lookup", "No .dart_tool/package_config.json"),
             missing_dep_summary="Pub packages are not pre-cached in the offline container (.dart_tool/package_config.json missing); derive an image from Dockerfile.checks.dart.",
             extra_platform_tokens=_FLUTTER_MARKERS,
-            extra_platform_summary="Flutter SDK projects require Flutter toolchains outside the lightweight Dart CLI container.",
+            extra_platform_summary="Flutter SDK projects require an image built from Dockerfile.checks.flutter (`sentinel-checks-flutter:local`).",
         )
         if result.status == "failed" and not result.issues:
             raw = res.stdout.decode("utf-8", errors="replace")
@@ -452,7 +541,7 @@ class ElixirToolchain(_BaseExtendedToolchain):
 
 
 class ZigToolchain(_BaseExtendedToolchain):
-    """Offline Zig 0.13 compiler and test toolchain."""
+    """Offline Zig 0.13 compiler, test toolchain, and build.zig.zon pin audit."""
 
     name = "zig"
     _default_image = "sentinel-checks-zig:local"
@@ -460,6 +549,7 @@ class ZigToolchain(_BaseExtendedToolchain):
     _diag_rule = "zig-error"
     _diag_message = "Zig compiler diagnostic; run zig build/ast-check locally for details."
     _tmp_exec = True
+    _lockfile_ecosystem = "zig"
 
     def detect(self, root: Path) -> bool:
         return (root / "build.zig").is_file() or _has_source(root, (".zig",), ("src",))
@@ -586,34 +676,51 @@ class SolidityToolchain(_BaseExtendedToolchain):
         requirements: str,
         runner: Optional[ContainerRunner],
     ) -> CheckResult:
+        has_foundry = (root / "foundry.toml").is_file()
+        has_forge_tests = has_foundry or _has_source(root, (".t.sol",), ("test", "tests", "contracts", "src"))
         if name == "tests":
-            return CheckResult(
-                name=name,
-                status="incomplete",
-                summary="Solidity EVM test execution requires Foundry (forge) or Hardhat runtime; offline container validates contract compilation via solcjs.",
-            )
-        cmd = [
-            "sh",
-            "-c",
-            'files=$(find . -name "*.sol" | sort); test -n "$files" || exit 64; mkdir -p /tmp/sol_out && solcjs --bin --abi -o /tmp/sol_out $files',
-        ]
+            if not has_forge_tests:
+                return CheckResult(
+                    name=name,
+                    status="incomplete",
+                    summary="No Solidity Foundry test files (*.t.sol) or foundry.toml found for offline EVM testing.",
+                )
+            if has_foundry:
+                cmd = ["forge", "test", "--offline", "--use", "/usr/local/bin/solc", "--no-auto-detect", "--color", "never"]
+            else:
+                cmd = [
+                    "sh",
+                    "-c",
+                    (
+                        'printf "[profile.default]\\nsrc = \\".\\"\\ntest = \\".\\"\\noffline = true\\nauto_detect_solc = false\\nsolc = \\"/usr/local/bin/solc\\"\\n" > /tmp/sentinel_foundry.toml && '
+                        "FOUNDRY_CONFIG=/tmp/sentinel_foundry.toml forge test --offline --use /usr/local/bin/solc --no-auto-detect --color never"
+                    ),
+                ]
+        elif has_foundry:
+            cmd = ["forge", "build", "--offline", "--use", "/usr/local/bin/solc", "--no-auto-detect", "--color", "never"]
+        else:
+            cmd = [
+                "sh",
+                "-c",
+                'files=$(find . -name "*.sol" | sort); test -n "$files" || exit 64; mkdir -p /tmp/sol_out && solcjs --bin --abi -o /tmp/sol_out $files',
+            ]
         res = self._run_cmd(root, image, timeout, cmd, runner)
         return self._classify_result(
             name,
             res,
-            missing_dep_tokens=("File import callback not supported", "Source \"@"),
-            missing_dep_summary="External Solidity imports (e.g. @openzeppelin) are not pre-bundled in the repository/container.",
+            missing_dep_tokens=("File import callback not supported", 'Source "@', "not found in ", "Failed to resolve file"),
+            missing_dep_summary="External Solidity imports (e.g. @openzeppelin or forge-std) are not pre-bundled in the repository/container.",
         )
 
 
 class IacToolchain(_BaseExtendedToolchain):
-    """Offline SQL/Dockerfile/HCL structural validation toolchain with explicit plan/apply boundary."""
+    """Offline SQL/Dockerfile/Terraform validation toolchain (hadolint, tflint, sqlfluff)."""
 
     name = "iac"
     _default_image = "sentinel-checks-iac:local"
     _diag_re = _IAC_DIAG_RE
-    _diag_rule = "iac-syntax"
-    _diag_message = "SQL or Dockerfile syntax diagnostic; inspect locally for details."
+    _diag_rule = "iac-lint"
+    _diag_message = "Dockerfile, Terraform, or SQL diagnostic; inspect locally for details."
 
     def detect(self, root: Path) -> bool:
         return (root / "Dockerfile").is_file() or _has_source(root, (".tf", ".hcl", ".sql"), ("infra", "terraform", "sql", "db"))
@@ -631,35 +738,31 @@ class IacToolchain(_BaseExtendedToolchain):
             return CheckResult(
                 name=name,
                 status="incomplete",
-                summary="Declarative IaC/SQL repositories rely on AST/security rules; full terraform plan or database migrations require external providers/credentials.",
+                summary="Declarative IaC/SQL repositories validate syntax & lint via hadolint/tflint/sqlfluff; full terraform plan or database migrations require external providers/credentials.",
             )
-        has_dockerfile = (root / "Dockerfile").is_file() or any(root.glob("Dockerfile.*"))
-        has_sql = _has_source(root, (".sql",), ("sql", "db"))
-        has_hcl = _has_source(root, (".tf", ".hcl"), ("infra", "terraform"))
-        if has_hcl and not has_dockerfile and not has_sql:
-            return CheckResult(
-                name=name,
-                status="incomplete",
-                summary="Terraform/HCL validation requires provider plugins (`terraform validate`); SentinelPR Tree-sitter IaC rules remain active.",
-            )
+        sql_mode = "parse" if name == "types" else "lint --exclude-rules LT12 --format github-annotation-native --disable-progress-bar"
         cmd = [
             "sh",
             "-c",
             (
-                'checked=0; '
-                'for df in Dockerfile Dockerfile.*; do '
-                '  if [ -f "$df" ]; then checked=1; grep -qE "^[[:space:]]*FROM[[:space:]]+" "$df" || { echo "$df:1: missing FROM instruction"; exit 1; }; fi; '
-                'done; '
+                "checked=0; failed=0; "
+                'for df in $(find . -maxdepth 3 \\( -name "Dockerfile" -o -name "Dockerfile.*" \\) | sort); do '
+                '  checked=1; hadolint --no-color "$df" || failed=1; '
+                "done; "
+                'tf_files=$(find . -name "*.tf" | sort); '
+                'if [ -n "$tf_files" ]; then '
+                "  checked=1; tflint --format compact --no-color || failed=1; "
+                "fi; "
                 'for sf in $(find . -name "*.sql" | sort); do '
-                '  checked=1; err=$(sqlite3 :memory: < "$sf" 2>&1) || { echo "$sf:1: $err"; exit 1; }; '
-                'done; '
-                'test "$checked" = 1 || exit 64'
+                "  checked=1; "
+                '  dialect="ansi"; '
+                '  if grep -qiE "\\bSERIAL\\b|CREATE[[:space:]]+EXTENSION|::|\\bRETURNING\\b" "$sf"; then dialect="postgres"; '
+                '  elif grep -qiE "ENGINE=|AUTO_INCREMENT|DELIMITER" "$sf"; then dialect="mysql"; fi; '
+                f'  sqlfluff {sql_mode} --dialect "$dialect" "$sf" || failed=1; '
+                "done; "
+                'test "$checked" = 1 || exit 64; '
+                'exit "$failed"'
             ),
         ]
         res = self._run_cmd(root, image, timeout, cmd, runner)
-        return self._classify_result(
-            name,
-            res,
-            missing_dep_tokens=("SERIAL", "ENGINE=", "CREATE EXTENSION", "DELIMITER"),
-            missing_dep_summary="SQL uses non-SQLite dialect extensions (Postgres/MySQL); static Tree-sitter SQL rules remain active.",
-        )
+        return self._classify_result(name, res)

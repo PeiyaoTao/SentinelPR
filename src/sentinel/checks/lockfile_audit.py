@@ -23,6 +23,13 @@ _GRADLE_LOCK_RE = re.compile(r"^([A-Za-z0-9._-]+:[A-Za-z0-9._-]+):([A-Za-z0-9._+
 _MIX_LOCK_RE = re.compile(r'^\s*"([A-Za-z0-9_-]+)":\s*\{:hex,\s*:([A-Za-z0-9_-]+),\s*"([^"]+)"')
 _PUBSPEC_PKG_RE = re.compile(r"^  ([A-Za-z0-9_]+):\s*$")
 _PUBSPEC_VER_RE = re.compile(r'^    version:\s*"([^"]+)"\s*$')
+_ZIG_DEP_BLOCK_RE = re.compile(
+    r"\.([A-Za-z0-9_]+)\s*=\s*\.\{([^{}]*)\}",
+    re.DOTALL,
+)
+_ZIG_URL_RE = re.compile(r'\.url\s*=\s*"([^"]+)"')
+_ZIG_HASH_RE = re.compile(r'\.hash\s*=\s*"([^"]+)"')
+_SEMVER_TAG_RE = re.compile(r"(?:^|/|v)(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?)(?:\.tar\.(?:gz|xz|zst)|\.zip|/|$)")
 
 _ECOSYSTEM_CONFIG = {
     "npm": ("package-lock.json", "npm"),
@@ -37,6 +44,7 @@ _ECOSYSTEM_CONFIG = {
     "swift": ("Package.resolved", "SwiftURL"),
     "pub": ("pubspec.lock", "Pub"),
     "hex": ("mix.lock", "Hex"),
+    "zig": ("build.zig.zon", "Zig"),
 }
 
 
@@ -384,6 +392,27 @@ def parse_mix_lock(path: Path) -> list[PinnedPackage]:
     return sorted(pins.values(), key=lambda p: (p.name, p.version))
 
 
+def parse_zig_zon(path: Path) -> list[PinnedPackage]:
+    """Parse Zig build.zig.zon `.dependencies` URL/hash blocks into Zig package pins."""
+    text = _read_bounded_text(path)
+    deps_marker = ".dependencies"
+    idx = text.find(deps_marker)
+    scope = text[idx:] if idx != -1 else text
+    pins: dict[tuple[str, str], PinnedPackage] = {}
+    for pkg_name, body in _ZIG_DEP_BLOCK_RE.findall(scope):
+        if pkg_name == "dependencies":
+            continue
+        url_match = _ZIG_URL_RE.search(body)
+        hash_match = _ZIG_HASH_RE.search(body)
+        if not hash_match and not url_match:
+            continue
+        url = url_match.group(1).strip() if url_match else pkg_name
+        ver_match = _SEMVER_TAG_RE.search(url)
+        version = ver_match.group(1) if ver_match else (hash_match.group(1)[:16] if hash_match else "unknown")
+        pins[(pkg_name, version)] = PinnedPackage(ecosystem="Zig", name=pkg_name, version=version)
+    return sorted(pins.values(), key=lambda p: (p.name, p.version))
+
+
 _STATIC_PARSERS = {
     "npm": parse_npm_lockfile,
     "go": parse_go_sum,
@@ -395,6 +424,7 @@ _STATIC_PARSERS = {
     "swift": parse_swift_package_resolved,
     "pub": parse_pubspec_lock,
     "hex": parse_mix_lock,
+    "zig": parse_zig_zon,
 }
 
 

@@ -76,6 +76,18 @@ _SECURITY_SENSITIVE_TOKENS = (
     "tx.origin",
     "delegatecall",
     "selfdestruct",
+    "process.run",
+    "process(",
+    "system.cmd",
+    "loadstring",
+    "user root",
+    ":latest",
+    "| sh",
+    "| bash",
+    "rawquery",
+    "execsql",
+    "eval_quoted",
+    "eval_file",
 )
 
 

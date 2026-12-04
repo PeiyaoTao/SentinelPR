@@ -41,6 +41,7 @@ _JAVA_BOOTSTRAP = (
     "mkdir -p /tmp/project && "
     "tar -xf - -C /tmp/project && "
     "(test -d /opt/m2 && cp -r /opt/m2 /tmp/m2 || true) && "
+    "(test -d /opt/gradle && cp -r /opt/gradle /tmp/.gradle || true) && "
     "cd /tmp/project && "
     'exec "$@"'
 )
@@ -52,6 +53,7 @@ _CSHARP_BOOTSTRAP = (
     'exec "$@"'
 )
 _TS_ERROR_RE = re.compile(r"^(.+?)\((\d+),\d+\):\s+error\s+(TS\d+):", re.MULTILINE)
+_SVELTE_CHECK_RE = re.compile(r'^\d+\s+ERROR\s+"([^"]+)"\s+(\d+):\d+', re.MULTILINE)
 _GO_DIAG_RE = re.compile(r"^(?:\./)?(.+?\.go):(\d+)(?::\d+)?:\s+", re.MULTILINE)
 _JAVA_DIAG_RE = re.compile(r"^\[ERROR\]\s+(.+?\.java):\[(\d+),\d+\]", re.MULTILINE)
 _RUBY_DIAG_RE = re.compile(r"^(.+?\.rb):(\d+):", re.MULTILINE)
@@ -67,7 +69,6 @@ _CPP_MISSING_INCLUDE_RE = re.compile(
     r"fatal error:\s*['\"<]?[^'\"<>\s:]+['\">]?(?::\s*No such file or directory|\s+file not found)"
 )
 _UNSUPPORTED_CPP_BUILD_MARKERS: tuple[tuple[str, str], ...] = (
-    ("meson.build", "Meson"),
     ("BUILD.bazel", "Bazel"),
     ("MODULE.bazel", "Bazel"),
     ("WORKSPACE.bazel", "Bazel"),
@@ -76,7 +77,6 @@ _UNSUPPORTED_CPP_BUILD_MARKERS: tuple[tuple[str, str], ...] = (
     ("configure.in", "Autotools"),
     ("xmake.lua", "XMake"),
     ("SConstruct", "SCons"),
-    ("build.ninja", "Ninja"),
 )
 _UNSUPPORTED_ECOSYSTEM_MARKERS: tuple[tuple[str, str], ...] = (
     ("stack.yaml", "Haskell"),
@@ -171,6 +171,14 @@ class NodeTSToolchain:
     def default_image(self) -> str:
         return "sentinel-checks-node:local"
 
+    def _select_command(self, name: CheckName, root: Path) -> list[str]:
+        if name in {"types", "build"}:
+            if any(root.rglob("*.vue")):
+                return ["env", "HOME=/tmp", "CI=true", "sh", "-c", "[ -e node_modules ] || ln -s /opt/sentinel-node/node_modules node_modules; vue-tsc --noEmit --pretty false"]
+            if any(root.rglob("*.svelte")):
+                return ["env", "HOME=/tmp", "CI=true", "sh", "-c", "[ -e node_modules ] || ln -s /opt/sentinel-node/node_modules node_modules; svelte-check --output machine"]
+        return self._COMMANDS[name]
+
     def run_container_check(
         self,
         name: CheckName,
@@ -184,7 +192,7 @@ class NodeTSToolchain:
         res = active_runner.run(
             image=image,
             files=root,
-            command=["-c", _SH_BOOTSTRAP, "sentinel-node", *self._COMMANDS[name]],
+            command=["-c", _SH_BOOTSTRAP, "sentinel-node", *self._select_command(name, root)],
             timeout=timeout,
             entrypoint="sh",
             memory="1g",
@@ -226,6 +234,9 @@ class NodeTSToolchain:
                 for raw_path, line, rule in _TS_ERROR_RE.findall(text)
                 if (path := _safe_rel_path(raw_path)) is not None
             ]
+            for raw_path, line in _SVELTE_CHECK_RE.findall(text):
+                if (path := _safe_rel_path(raw_path)) is not None:
+                    issues.append(CheckIssue(rule="svelte-check", message="Svelte check diagnostic; run svelte-check locally for details.", path=path, line=int(line)))
             return CheckResult(
                 name=name,
                 status="failed",
@@ -483,7 +494,7 @@ class RustToolchain:
 
 
 class JavaToolchain:
-    """Offline container toolchain for Maven Java projects (mvn -B -o)."""
+    """Offline container toolchain for Maven (pom.xml) and Gradle (build.gradle/kts) Java projects."""
 
     name = "java"
 
@@ -495,6 +506,12 @@ class JavaToolchain:
         "types": ["env", "HOME=/tmp", "mvn", "-B", "-o", "-Dmaven.repo.local=/tmp/m2", "test-compile"],
         "tests": ["env", "HOME=/tmp", "mvn", "-B", "-o", "-Dmaven.repo.local=/tmp/m2", "test"],
         "build": ["env", "HOME=/tmp", "mvn", "-B", "-o", "-Dmaven.repo.local=/tmp/m2", "package", "-DskipTests"],
+    }
+    _GRADLE_COMMANDS = {
+        "lint": ["env", "HOME=/tmp", "GRADLE_USER_HOME=/tmp/.gradle", "gradle", "--offline", "--no-daemon", "testClasses"],
+        "types": ["env", "HOME=/tmp", "GRADLE_USER_HOME=/tmp/.gradle", "gradle", "--offline", "--no-daemon", "testClasses"],
+        "tests": ["env", "HOME=/tmp", "GRADLE_USER_HOME=/tmp/.gradle", "gradle", "--offline", "--no-daemon", "test"],
+        "build": ["env", "HOME=/tmp", "GRADLE_USER_HOME=/tmp/.gradle", "gradle", "--offline", "--no-daemon", "assemble"],
     }
 
     def detect(self, root: Path) -> bool:
@@ -512,52 +529,60 @@ class JavaToolchain:
         requirements: str,
         runner: Optional[ContainerRunner],
     ) -> CheckResult:
-        if not (root / "pom.xml").is_file():
-            return CheckResult(
-                name=name,
-                status="incomplete",
-                summary="Gradle offline container validation is not yet configured; pom.xml is required for Maven offline checks.",
-            )
+        is_maven = (root / "pom.xml").is_file()
+        cmd = self._COMMANDS[name] if is_maven else self._GRADLE_COMMANDS[name]
         active_runner = runner or DockerContainerRunner()
         res = active_runner.run(
             image=image,
             files=root,
-            command=["-c", _JAVA_BOOTSTRAP, "sentinel-java", *self._COMMANDS[name]],
+            command=["-c", _JAVA_BOOTSTRAP, "sentinel-java", *cmd],
             timeout=timeout,
             entrypoint="sh",
             memory="2g",
             cpus="1",
             max_output_bytes=1_000_000,
         )
-        dep_inc = _offline_dep_incomplete(
-            name,
-            res,
+        dep_tokens = (
             (
                 "The following artifacts could not be resolved",
                 "not cached in the local repository",
                 "Cannot access",
-            ),
-            "Required Maven artifacts are not pre-cached in the offline container (/opt/m2). Build a derived image from Dockerfile.checks.java with dependencies pre-fetched and pass --check-image.",
+            )
+            if is_maven
+            else (
+                "No cached version",
+                "in offline mode",
+                "Could not resolve",
+                "Could not GET",
+                "Plugin [",
+            )
         )
+        dep_summary = (
+            "Required Maven artifacts are not pre-cached in the offline container (/opt/m2). Build a derived image from Dockerfile.checks.java with dependencies pre-fetched and pass --check-image."
+            if is_maven
+            else "Required Gradle dependencies are not pre-cached in the offline container (/opt/gradle). Build a derived image from Dockerfile.checks.java with cached dependencies and pass --check-image."
+        )
+        dep_inc = _offline_dep_incomplete(name, res, dep_tokens, dep_summary)
         if dep_inc is not None:
             return dep_inc
         guarded = _common_container_guard(name, res)
         if guarded is not None:
             return guarded
         if res.returncode == 0:
-            return CheckResult(name=name, status="passed", summary="Java Maven tool completed successfully in an offline container.")
+            tool_label = "Maven" if is_maven else "Gradle"
+            return CheckResult(name=name, status="passed", summary=f"Java {tool_label} tool completed successfully in an offline container.")
 
         text = res.stdout.decode("utf-8", errors="replace")
         if name in {"lint", "types"}:
             issues = [
-                CheckIssue(rule="javac-error", message="Java compilation diagnostic; run mvn test-compile locally for details.", path=path, line=int(line))
+                CheckIssue(rule="javac-error", message="Java compilation diagnostic; run build locally for details.", path=path, line=int(line))
                 for raw_path, line in _JAVA_DIAG_RE.findall(text)
                 if (path := _safe_rel_path(raw_path)) is not None
             ]
             return CheckResult(
                 name=name,
                 status="failed",
-                summary=f"Maven {name} reported diagnostics. Run Maven locally for details; raw output is withheld.",
+                summary=f"Java {name} reported diagnostics. Run Maven/Gradle locally for details; raw output is withheld.",
                 issues=issues,
             )
         if name == "tests":
@@ -922,6 +947,7 @@ def _classify_cpp_container_result(name: CheckName, root: Path, res) -> CheckRes
             name == "types"
             and (
                 (root / "CMakeLists.txt").is_file()
+                or (root / "meson.build").is_file()
                 or (root / "Makefile").is_file()
                 or _detect_unsupported_cpp_build(root) is not None
             )
@@ -930,7 +956,7 @@ def _classify_cpp_container_result(name: CheckName, root: Path, res) -> CheckRes
             return CheckResult(
                 name=name,
                 status="incomplete",
-                summary="C/C++ syntax check could not resolve custom include paths without compile_commands.json; rely on CMake/Make build or supply a prepared --check-image.",
+                summary="C/C++ syntax check could not resolve custom include paths without compile_commands.json; rely on CMake/Meson/Make build or supply a prepared --check-image.",
             )
     guarded = _common_container_guard(name, res)
     if guarded is not None:
@@ -941,18 +967,18 @@ def _classify_cpp_container_result(name: CheckName, root: Path, res) -> CheckRes
             return CheckResult(
                 name=name,
                 status="incomplete",
-                summary=f"Detected unsupported C/C++ build system ({unsupported[0]}: {unsupported[1]}). Built-in offline C/C++ checks support CMakeLists.txt and Makefile; supply a custom --check-image or run build in project CI.",
+                summary=f"Detected unsupported C/C++ build system ({unsupported[0]}: {unsupported[1]}). Built-in offline C/C++ checks support CMakeLists.txt, meson.build, build.ninja, and Makefile; supply a custom --check-image or run build in project CI.",
             )
-        return CheckResult(name=name, status="incomplete", summary="No CMakeLists.txt or Makefile found for offline C/C++ build.")
+        return CheckResult(name=name, status="incomplete", summary="No CMakeLists.txt, meson.build, build.ninja, or Makefile found for offline C/C++ build.")
     if name == "tests" and ("SENTINEL_NO_TESTS" in raw_text or "No tests were found" in raw_text):
         unsupported = _detect_unsupported_cpp_build(root)
         if unsupported is not None and "SENTINEL_NO_TESTS" in raw_text:
             return CheckResult(
                 name=name,
                 status="incomplete",
-                summary=f"Detected unsupported C/C++ build system ({unsupported[0]}: {unsupported[1]}). Built-in offline C/C++ tests support CTest and Makefile; supply a custom --check-image or run tests in project CI.",
+                summary=f"Detected unsupported C/C++ build system ({unsupported[0]}: {unsupported[1]}). Built-in offline C/C++ tests support CTest, Meson, and Makefile; supply a custom --check-image or run tests in project CI.",
             )
-        return CheckResult(name=name, status="incomplete", summary="No C/C++ CTest or Makefile test target found in repository.")
+        return CheckResult(name=name, status="incomplete", summary="No C/C++ CTest, Meson, or Makefile test target found in repository.")
     if res.returncode == 0:
         return CheckResult(name=name, status="passed", summary="C/C++ tool completed successfully in an offline container.")
 
@@ -1011,11 +1037,14 @@ class CppToolchain:
     )
     _BUILD_CMD = (
         "if [ -f CMakeLists.txt ]; then cmake -S . -B /tmp/build && cmake --build /tmp/build; "
+        "elif [ -f meson.build ]; then meson setup /tmp/meson-build --wrap-mode=nodownload && ninja -C /tmp/meson-build; "
+        "elif [ -f build.ninja ]; then ninja; "
         "elif [ -f Makefile ]; then make; "
         'else echo "SENTINEL_NO_BUILD"; fi'
     )
     _TEST_CMD = (
         "if [ -f CMakeLists.txt ]; then cmake -S . -B /tmp/build && cmake --build /tmp/build && ctest --test-dir /tmp/build --output-on-failure; "
+        "elif [ -f meson.build ]; then meson setup /tmp/meson-build --wrap-mode=nodownload && ninja -C /tmp/meson-build && meson test -C /tmp/meson-build --print-errorlogs; "
         "elif [ -f Makefile ]; then make test; "
         'else echo "SENTINEL_NO_TESTS"; fi'
     )
@@ -1040,7 +1069,7 @@ class CppToolchain:
         return (
             any(
                 (root / marker).is_file()
-                for marker in ("CMakeLists.txt", "conan.lock", "conanfile.txt", "conanfile.py", "vcpkg.json", "Makefile")
+                for marker in ("CMakeLists.txt", "meson.build", "build.ninja", "conan.lock", "conanfile.txt", "conanfile.py", "vcpkg.json", "Makefile")
             )
             or _detect_unsupported_cpp_build(root) is not None
         )

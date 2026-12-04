@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+from sentinel.container import is_docker_image_present
 from sentinel.state import ProofStatus
 
 _SH_EXT_BOOTSTRAP = (
@@ -12,7 +13,7 @@ _SH_EXT_BOOTSTRAP = (
     'exec "$@"'
 )
 
-DECLARATIVE_NO_SANDBOX_LANGUAGES = frozenset({"sql", "hcl", "dockerfile", "solidity"})
+DECLARATIVE_NO_SANDBOX_LANGUAGES = frozenset({"sql", "hcl", "dockerfile"})
 _APPLE_UI_IMPORTS = (
     "import SwiftUI",
     "import UIKit",
@@ -142,6 +143,16 @@ def classify_bash_test_output(returncode: int, output: str) -> ProofStatus:
     return ProofStatus.REPRODUCED_DYNAMICALLY
 
 
+def classify_solidity_test_output(returncode: int, output: str) -> ProofStatus:
+    if returncode == 0:
+        return ProofStatus.NOT_REPRODUCED
+    if "Compiler run failed" in output or "Error (" in output or "ParserError" in output:
+        return ProofStatus.EXECUTION_FAILED
+    if "[FAIL" in output or "Revert" in output or "Panic" in output or "assertion failed" in output.lower():
+        return ProofStatus.REPRODUCED_DYNAMICALLY
+    return ProofStatus.EXECUTION_FAILED
+
+
 def get_extended_sandbox_spec(
     lang: str,
     script_code: str,
@@ -152,7 +163,7 @@ def get_extended_sandbox_spec(
     if norm in DECLARATIVE_NO_SANDBOX_LANGUAGES:
         return (
             None,
-            f"Dynamic code execution sandbox is intentionally disabled for declarative/EVM target '{lang}'; rely on Tree-sitter static rules.",
+            f"Dynamic code execution sandbox is intentionally disabled for declarative target '{lang}'; rely on Tree-sitter static rules.",
         )
 
     if norm == "swift":
@@ -177,9 +188,30 @@ def get_extended_sandbox_spec(
 
     if norm == "dart":
         if any(tok in script_code for tok in _FLUTTER_IMPORTS):
+            flutter_ready = (
+                (docker_image and "flutter" in docker_image.lower())
+                or is_docker_image_present("sentinel-checks-flutter:local")
+            )
+            if not flutter_ready:
+                return (
+                    None,
+                    "Dart/Flutter reproduction importing package:flutter requires the Flutter SDK image (Dockerfile.checks.flutter).",
+                )
             return (
+                ExtendedSandboxSpec(
+                    image=docker_image or "sentinel-checks-flutter:local",
+                    files={
+                        "pubspec.yaml": b"name: repro\nenvironment:\n  sdk: '>=3.0.0 <4.0.0'\ndependencies:\n  flutter:\n    sdk: flutter\n",
+                        "test/repro_test.dart": script_code.encode("utf-8"),
+                    },
+                    command=["-c", _SH_EXT_BOOTSTRAP, "sentinel-repro", "flutter", "test", "--no-pub", "test/repro_test.dart"],
+                    entrypoint="sh",
+                    classifier=classify_dart_test_output,
+                    tmp_exec=True,
+                    memory="2g",
+                    min_timeout=30,
+                ),
                 None,
-                "Dart/Flutter reproduction importing package:flutter requires the Flutter SDK outside lightweight Linux sandboxes.",
             )
         return (
             ExtendedSandboxSpec(
@@ -265,6 +297,35 @@ def get_extended_sandbox_spec(
             classifier=classify_bash_test_output,
             tmp_exec=False,
             memory="512m",
+        ),
+        "solidity": ExtendedSandboxSpec(
+            image=docker_image or "sentinel-checks-solidity:local",
+            files={
+                "foundry.toml": (
+                    b'[profile.default]\nsrc = "src"\ntest = "test"\noffline = true\n'
+                    b'auto_detect_solc = false\nsolc = "/usr/local/bin/solc"\n'
+                ),
+                "test/Repro.t.sol": script_code.encode("utf-8"),
+            },
+            command=[
+                "-c",
+                _SH_EXT_BOOTSTRAP,
+                "sentinel-repro",
+                "forge",
+                "test",
+                "--offline",
+                "--use",
+                "/usr/local/bin/solc",
+                "--no-auto-detect",
+                "--color",
+                "never",
+                "-vv",
+            ],
+            entrypoint="sh",
+            classifier=classify_solidity_test_output,
+            tmp_exec=False,
+            memory="1g",
+            min_timeout=20,
         ),
     }
     spec = specs.get(norm)

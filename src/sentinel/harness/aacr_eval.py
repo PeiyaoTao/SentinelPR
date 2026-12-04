@@ -170,12 +170,14 @@ def evaluate(
     for case in cases:
         case_id = str(case.get("id") or case.get("pr_id") or f"case-{len(rows) + 1}")
         transport = ReplayTransport(responses.get(case_id, [])) if responses is not None else None
+        overrides = case.get("config_overrides")
+        case_cfg = eval_cfg.with_overrides(**overrides) if isinstance(overrides, dict) and overrides else eval_cfg
         started = time.monotonic()
         state = review_pr(
             diff=case["diff"],
             head_files=case["head_files"],
             base_files=case.get("base_files", {}),
-            config=eval_cfg,
+            config=case_cfg,
             transport=transport,
         )
         elapsed = round(time.monotonic() - started, 4)

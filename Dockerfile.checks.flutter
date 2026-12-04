@@ -1,0 +1,8 @@
+# Optional hardened headless Flutter SDK check and widget-test image (~2 GB).
+# Supports `flutter analyze --no-pub` and `flutter test --no-pub` under --network=none.
+FROM ghcr.io/cirruslabs/flutter:stable
+ENV HOME=/tmp \
+    PUB_CACHE=/tmp/.pub-cache \
+    FLUTTER_SUPPRESS_ANALYTICS=true
+WORKDIR /tmp
+USER 65534:65534

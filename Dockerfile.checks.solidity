@@ -1,11 +1,30 @@
-# Hardened offline Solidity compiler check image (solcjs).
-FROM node:20-alpine
+# Hardened offline Solidity compiler & Foundry (forge) EVM test/sandbox image.
+FROM node:20-bookworm-slim
+COPY --from=ghcr.io/foundry-rs/foundry:stable /usr/local/bin/forge /usr/local/bin/forge
 WORKDIR /opt/sentinel-sol
 RUN npm install --no-audit --no-fund solc@0.8.28 \
     && npm cache clean --force \
-    && ln -sf /opt/sentinel-sol/node_modules/.bin/solcjs /usr/local/bin/solcjs
+    && ln -sf /opt/sentinel-sol/node_modules/.bin/solcjs /usr/local/bin/solcjs \
+    && cat <<'EOF' > /usr/local/bin/solc
+#!/usr/bin/env node
+const fs = require("fs");
+const solc = require("/opt/sentinel-sol/node_modules/solc");
+if (process.argv.includes("--version")) {
+  process.stdout.write("solc, the solidity compiler commandline interface\nVersion: 0.8.28+commit.7893614a.Linux.g++\n");
+  process.exit(0);
+}
+if (process.argv.includes("--standard-json")) {
+  const input = fs.readFileSync(0, "utf8");
+  process.stdout.write(solc.compile(input));
+  process.exit(0);
+}
+process.stderr.write("Use solcjs or pass --standard-json / --version\n");
+process.exit(1);
+EOF
+RUN chmod +x /usr/local/bin/solc
 ENV PATH="/opt/sentinel-sol/node_modules/.bin:${PATH}" \
     NODE_PATH="/opt/sentinel-sol/node_modules" \
-    HOME=/tmp
+    HOME=/tmp \
+    FOUNDRY_DISABLE_NIGHTLY_WARNING=1
 WORKDIR /tmp
 USER 65534:65534

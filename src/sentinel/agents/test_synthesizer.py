@@ -219,6 +219,14 @@ LANGUAGE_TEST_TEMPLATES: dict[str, LanguageTestTemplate] = {
         example_hint="Node built-in node:test script for extracted Svelte <script> logic.",
         default_image="sentinel-checks-node:local",
     ),
+    "solidity": LanguageTestTemplate(
+        language="solidity",
+        framework="foundry-test",
+        test_filename="Repro.t.sol",
+        runner_supported=False,
+        example_hint="Standalone Foundry test contract without external imports using built-in assert()/require() inside test* functions.",
+        default_image="sentinel-checks-solidity:local",
+    ),
 }
 
 
